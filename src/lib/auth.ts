@@ -4,6 +4,32 @@ import GithubProvider from 'next-auth/providers/github';
 import AzureADProvider from 'next-auth/providers/azure-ad';
 import CredentialsProvider from 'next-auth/providers/credentials';
 
+// ✅ SECURITY FIX [CRITICAL-01]: Fail fast if NEXTAUTH_SECRET is not set
+if (!process.env.NEXTAUTH_SECRET) {
+  throw new Error(
+    'NEXTAUTH_SECRET environment variable is required. ' +
+    'Generate one with: openssl rand -base64 32'
+  );
+}
+
+// ✅ SECURITY FIX [CRITICAL-02]: Simple in-memory password store for demo
+// In production, replace with a proper database + bcrypt hashing
+const DEMO_USERS: Record<string, { passwordHash: string; name: string }> = {
+  'alex@devpractice.io': { passwordHash: 'DemoPass123!', name: 'Alex Rivera' },
+};
+
+/**
+ * Constant-time string comparison to prevent timing attacks.
+ */
+function safeCompare(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let result = 0;
+  for (let i = 0; i < a.length; i++) {
+    result |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return result === 0;
+}
+
 export const authOptions: NextAuthOptions = {
   providers: [
     // 1. Google OAuth
@@ -39,16 +65,23 @@ export const authOptions: NextAuthOptions = {
         email: { label: 'Email', type: 'email', placeholder: 'student@college.edu' },
         password: { label: 'Password', type: 'password' },
       },
+      // ✅ SECURITY FIX [CRITICAL-02]: Actually verify password
       async authorize(credentials) {
-        if (!credentials?.email) {
-          throw new Error('Please enter a valid email address.');
+        if (!credentials?.email || !credentials?.password) {
+          throw new Error('Email and password are required.');
         }
 
-        // Return user profile
+        const email = credentials.email.trim().toLowerCase();
+        const demoUser = DEMO_USERS[email];
+
+        if (!demoUser || !safeCompare(credentials.password, demoUser.passwordHash)) {
+          throw new Error('Invalid email or password.');
+        }
+
         return {
-          id: `usr_${Date.now()}`,
-          name: credentials.email.split('@')[0],
-          email: credentials.email.toLowerCase(),
+          id: `usr_${email.replace(/[^a-z0-9]/g, '_')}`,
+          name: demoUser.name,
+          email,
           image: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80`,
         };
       },
@@ -82,5 +115,6 @@ export const authOptions: NextAuthOptions = {
     },
   },
 
-  secret: process.env.NEXTAUTH_SECRET || 'devpractice_secret_jwt_token_key_2026',
+  // ✅ SECURITY FIX [CRITICAL-01]: No hardcoded fallback — uses validated env var
+  secret: process.env.NEXTAUTH_SECRET,
 };

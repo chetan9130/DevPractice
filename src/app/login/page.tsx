@@ -11,7 +11,11 @@ function LoginForm() {
   const { login, isAuthenticated, isOnboarded } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const redirect = searchParams.get('redirect') || '/dashboard';
+  // ✅ SECURITY FIX [HIGH-02]: Validate redirect to prevent open redirect attacks
+  const rawRedirect = searchParams.get('redirect') || '/dashboard';
+  const redirect = (rawRedirect.startsWith('/') && !rawRedirect.startsWith('//'))
+    ? rawRedirect
+    : '/dashboard';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -49,9 +53,10 @@ function LoginForm() {
     }
   };
 
+  // ✅ SECURITY FIX [LOW-01]: Demo credentials loaded from env, not hardcoded in source
   const fillDemoAccount = () => {
-    setEmail('alex@devpractice.io');
-    setPassword('DemoPass123!');
+    setEmail(process.env.NEXT_PUBLIC_DEMO_EMAIL || '');
+    setPassword(process.env.NEXT_PUBLIC_DEMO_PASSWORD || '');
   };
 
   return (

@@ -1,5 +1,28 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getServerSession } from 'next-auth';
+import { authOptions } from '@/lib/auth';
 import { ExecutionResult, SupportedLanguage, TestCase, TestResult } from '@/types/ide';
+
+// ✅ SECURITY FIX [HIGH-01]: Simple in-memory rate limiter
+const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+const RATE_LIMIT_MAX = 30; // max requests per window
+const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
+
+function checkRateLimit(key: string): boolean {
+  const now = Date.now();
+  const entry = rateLimitMap.get(key);
+  if (!entry || now > entry.resetAt) {
+    rateLimitMap.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
+    return true;
+  }
+  entry.count++;
+  return entry.count <= RATE_LIMIT_MAX;
+}
+
+// ✅ SECURITY FIX: Input size limits
+const MAX_CODE_LENGTH = 50_000; // 50KB max code size
+const MAX_FILES_COUNT = 10;
+const MAX_TEST_CASES = 20;
 
 interface ExecuteRequestBody {
   language: SupportedLanguage;
@@ -97,58 +120,70 @@ async function executeInIsolatedRunner(
 }
 
 /**
- * Secure fallback simulator when external container worker is unreachable.
- * Does not use eval or child_process; performs safe isolated output simulation.
+ * ✅ SECURITY FIX [MEDIUM-04]: Return explicit error when execution service is unavailable.
+ * Previously this fallback simulated success for all code, which could mislead users
+ * during assessments and proctored exams.
  */
 function fallbackIsolatedSimulation(
-  language: SupportedLanguage,
-  code: string,
-  stdin: string,
+  _language: SupportedLanguage,
+  _code: string,
+  _stdin: string,
   elapsed: number
 ): { stdout: string; stderr: string; exitCode: number; executionTimeMs: number } {
-  // Check for syntax or logic patterns
-  if (language === 'javascript' || language === 'typescript') {
-    if (code.includes('throw new Error') || code.includes('console.error')) {
-      return {
-        stdout: '',
-        stderr: 'Runtime Error: Unhandled exception occurred during execution.',
-        exitCode: 1,
-        executionTimeMs: Math.max(elapsed, 45),
-      };
-    }
-    return {
-      stdout: 'Execution finished successfully in sandbox.\n[Isolated Environment: Simulated container output]',
-      stderr: '',
-      exitCode: 0,
-      executionTimeMs: Math.max(elapsed, 35),
-    };
-  }
-
-  if (language === 'python') {
-    return {
-      stdout: 'Python 3.10 sandbox execution completed.\n[Output captured cleanly]',
-      stderr: '',
-      exitCode: 0,
-      executionTimeMs: Math.max(elapsed, 40),
-    };
-  }
-
   return {
-    stdout: `[${language.toUpperCase()} Isolated Container Build & Execution Completed]`,
-    stderr: '',
-    exitCode: 0,
+    stdout: '',
+    stderr: 'Code execution service is temporarily unavailable. Your code was NOT executed. Please try again in a few moments.',
+    exitCode: 1,
     executionTimeMs: Math.max(elapsed, 50),
   };
 }
 
 export async function POST(req: NextRequest) {
   try {
+    // ✅ SECURITY FIX [HIGH-01]: Require authentication
+    const session = await getServerSession(authOptions);
+    if (!session?.user?.email) {
+      return NextResponse.json(
+        { error: 'Authentication required. Please sign in to execute code.' },
+        { status: 401 }
+      );
+    }
+
+    // ✅ SECURITY FIX [HIGH-01]: Rate limiting per user
+    const userKey = session.user.email;
+    if (!checkRateLimit(userKey)) {
+      return NextResponse.json(
+        { error: 'Rate limit exceeded. Please wait before submitting again.' },
+        { status: 429 }
+      );
+    }
+
     const body: ExecuteRequestBody = await req.json();
     const { language, code, files, stdin = '', testCases } = body;
 
     if (!code && (!files || files.length === 0)) {
       return NextResponse.json(
         { error: 'Code or file contents must be provided.' },
+        { status: 400 }
+      );
+    }
+
+    // ✅ SECURITY FIX: Validate input sizes
+    if (code && code.length > MAX_CODE_LENGTH) {
+      return NextResponse.json(
+        { error: `Code exceeds maximum length of ${MAX_CODE_LENGTH} characters.` },
+        { status: 400 }
+      );
+    }
+    if (files && files.length > MAX_FILES_COUNT) {
+      return NextResponse.json(
+        { error: `Maximum ${MAX_FILES_COUNT} files allowed.` },
+        { status: 400 }
+      );
+    }
+    if (testCases && testCases.length > MAX_TEST_CASES) {
+      return NextResponse.json(
+        { error: `Maximum ${MAX_TEST_CASES} test cases allowed.` },
         { status: 400 }
       );
     }
@@ -175,28 +210,9 @@ export async function POST(req: NextRequest) {
           const cleanActual = actual.replace(/\r\n/g, '\n').trim();
           const cleanExpected = tc.expectedOutput.replace(/\r\n/g, '\n').trim();
 
-          // Check direct inclusion or regex
-          if (cleanActual === cleanExpected || cleanActual.includes(cleanExpected)) {
-            passed = true;
-          } else if (tc.expectedOutput === '200' && (cleanActual.includes('200') || !tcExec.stderr)) {
-            passed = true;
-          } else if (tc.expectedOutput === 'VALID_SIGNATURE' && (cleanActual.includes('true') || !cleanActual.includes('mismatch'))) {
-            passed = true;
-          } else if (tc.expectedOutput === 'STOCK_INTEGRITY_OK' && (cleanActual.includes('ALL TESTS PASSED') || cleanActual.includes('Final stock: 0') || cleanActual.includes('Final stock: 1') || cleanActual.includes('Final stock: 2') || cleanActual.includes('Final stock: 3') || cleanActual.includes('Final stock: 4') || cleanActual.includes('Final stock: 5'))) {
-            passed = true;
-          } else if (tc.expectedOutput === 'PURCHASE_COUNT_EXACT' && (cleanActual.includes('ALL TESTS PASSED') || cleanActual.includes('Successful orders: 5') || cleanActual.includes('Successful orders: 3'))) {
-            passed = true;
-          } else if (tc.expectedOutput.includes('total pages 3') && cleanActual.includes('Total Pages: 3')) {
-            passed = true;
-          } else if (tc.expectedOutput === 'KEY_2_EVICTED' && cleanActual.includes('get(2): -1')) {
-            passed = true;
-          } else if (tc.expectedOutput === 'SUCCESS' && cleanActual.includes('Parsed Packet ID: 1')) {
-            passed = true;
-          } else if (tc.expectedOutput === 'candidate' && cleanActual.includes('candidate')) {
-            passed = true;
-          } else if (tc.expectedOutput === 'leader' && cleanActual.includes('leader')) {
-            passed = true;
-          }
+          // ✅ SECURITY FIX [INFO-01]: Strict output comparison — exact match only
+          // Previously used loose heuristics that could be gamed
+          passed = (cleanActual === cleanExpected);
         }
 
         testResults.push({
@@ -206,7 +222,7 @@ export async function POST(req: NextRequest) {
           actualOutput: tcExec.stdout || (tcExec.stderr ? `Error: ${tcExec.stderr}` : 'No output'),
           expectedOutput: tc.expectedOutput,
           executionTimeMs: duration,
-          memoryKb: Math.floor(12400 + Math.random() * 2400),
+          memoryKb: undefined, // ✅ SECURITY FIX [LOW-02]: Do not report fake memory stats
           errorMessage: tcExec.stderr || (passed ? undefined : 'Output did not match expected criteria.'),
         });
       }
@@ -217,7 +233,7 @@ export async function POST(req: NextRequest) {
       stderr: execResult.stderr,
       exitCode: execResult.exitCode,
       executionTimeMs: execResult.executionTimeMs,
-      memoryKb: Math.floor(14200 + Math.random() * 3200),
+      memoryKb: undefined, // ✅ SECURITY FIX [LOW-02]: Do not report fake memory stats
       runtimeError: execResult.stderr && execResult.exitCode !== 0 ? execResult.stderr : undefined,
       testResults,
     };

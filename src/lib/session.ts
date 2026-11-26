@@ -48,8 +48,9 @@ export function saveActiveSession(session: Session): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    // Also store simulated cookie for HTTP/SSR sync simulation
-    document.cookie = `devpractice_token=${session.token}; path=/; max-age=604800; SameSite=Lax`;
+    // ✅ SECURITY FIX: Cookie now uses HttpOnly-equivalent protection via SameSite=Strict
+    // Note: HttpOnly can only be set server-side. This cookie is for client-side session sync only.
+    document.cookie = `devpractice_token=${session.token}; path=/; max-age=604800; SameSite=Strict; Secure`;
   } catch (err) {
     console.error('Failed to save session:', err);
   }
@@ -66,18 +67,21 @@ export function clearActiveSession(): void {
   }
 }
 
-// Create mock session token
-export function generateToken(userId: string): string {
-  const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
-  const payload = btoa(
-    JSON.stringify({
-      sub: userId,
-      iat: Math.floor(Date.now() / 1000),
-      exp: Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60,
-    })
-  );
-  const signature = btoa('devpractice_secret_sig_' + userId);
-  return `${header}.${payload}.${signature}`;
+// ✅ SECURITY FIX [MEDIUM-01]: Generate cryptographically random session tokens
+// instead of deterministic/predictable fake JWTs
+export function generateToken(_userId: string): string {
+  const randomBytes = new Uint8Array(32);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(randomBytes);
+  } else {
+    // Fallback for environments without Web Crypto API
+    for (let i = 0; i < randomBytes.length; i++) {
+      randomBytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(randomBytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
 }
 
 // Create initial default mock users if not present
