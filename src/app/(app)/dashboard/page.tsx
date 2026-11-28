@@ -475,12 +475,26 @@ function DashboardView() {
   // Challenges section state
   const [challengeSearch, setChallengeSearch] = useState('');
 
+  // Live leaderboard data from Supabase (/api/leaderboard)
+  const [leaderboardEntries, setLeaderboardEntries] = useState<
+    Array<{ rank: number; name: string; track: string; solved: number; points: number; isUser?: boolean }>
+  >([]);
+
+  useEffect(() => {
+    fetch('/api/leaderboard')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.entries) setLeaderboardEntries(data.entries);
+      })
+      .catch(() => {});
+  }, []);
+
   // AI Assistant section state
   const [aiPolicyMode, setAiPolicyMode] = useState<'learning' | 'guided' | 'strict'>('guided');
   const [chatMessages, setChatMessages] = useState<Array<{ sender: 'user' | 'ai'; text: string; time: string }>>([
     {
       sender: 'ai',
-      text: 'Hello Alex! I am your DevPractice AI Coach. You have 14,250 tokens remaining in your placement practice budget. How can I guide your debugging today?',
+      text: `Hello ${user?.name?.split(' ')[0] || 'there'}. I am your DevPractice AI Coach. You have ${(user?.tokenBalance ?? 15000).toLocaleString()} tokens available in your workspace budget. How can I help you debug today?`,
       time: 'Just now',
     },
   ]);
@@ -706,10 +720,12 @@ function DashboardView() {
     router.push('/login');
   };
 
-  // User display name
-  const displayName = user?.name || 'Alex Rivera';
-  const firstName = displayName.split(' ')[0] || 'Alex';
+  // User display name & live metrics
+  const displayName = user?.name || 'Learner';
+  const firstName = displayName.split(' ')[0] || 'Learner';
   const displayRole = user?.role === 'instructor' || user?.role === 'org_admin' ? 'Instructor' : 'Student';
+  const tokenBalance = user?.tokenBalance ?? 0;
+  const solvedCount = leaderboardEntries.find((e) => e.isUser)?.solved ?? 0;
 
   // Dynamic greeting based on current time
   const getGreeting = () => {
@@ -2589,9 +2605,8 @@ function DashboardView() {
                       </div>
 
                       <div className="text-[11px] space-y-1.5 text-[#8E8A9C] dark:text-slate-400">
-                        <p>✓ 0 Hallucinated dependencies accepted</p>
-                        <p>✓ 14,250 tokens conserved (85% budget remaining)</p>
-                        <p>✓ Avoided 3 synthetic trap rounds</p>
+                        <p>✓ {solvedCount} challenges verified via automated test runner</p>
+                        <p>✓ {tokenBalance.toLocaleString()} tokens remaining in balance</p>
                       </div>
                     </div>
 
@@ -2705,8 +2720,10 @@ function DashboardView() {
                     {/* Token Budget Tracker */}
                     <div className="bg-white dark:bg-[#121026] rounded-3xl p-6 border border-[#E4E0EC] dark:border-white/10 shadow-sm">
                       <h3 className="text-sm font-bold text-[#353148] dark:text-white mb-2">Token Allowance</h3>
-                      <div className="flex items-baseline gap-2 mb-2">
-                        <span className="text-3xl font-extrabold text-[#353148] dark:text-white">14,250</span>
+                      <div className="flex items-baseline gap-2 mb-2 tabular-nums">
+                        <span className="text-3xl font-extrabold text-[#353148] dark:text-white">
+                          {tokenBalance.toLocaleString()}
+                        </span>
                         <span className="text-xs text-[#8E8A9C] dark:text-slate-400 font-semibold">/ 15,000 Tokens</span>
                       </div>
                       <div className="h-2 rounded-full bg-[#E4E0EC] dark:bg-white/10 overflow-hidden mb-3">
@@ -2907,54 +2924,56 @@ function DashboardView() {
                     </div>
 
                     <div className="space-y-3">
-                      {[
-                        { rank: 1, name: 'Priya Sharma', college: 'IIT Bombay', solved: 42, points: '2,840 pts' },
-                        { rank: 2, name: 'Rohan Mehta', college: 'BITS Pilani', solved: 38, points: '2,610 pts' },
-                        { rank: 3, name: 'Alex Rivera (You)', college: 'National Inst of Tech', solved: 24, points: '1,980 pts', isUser: true },
-                        { rank: 4, name: 'Ananya Rao', college: 'VIT Vellore', solved: 22, points: '1,820 pts' },
-                        { rank: 5, name: 'Karthik S', college: 'DTU Delhi', solved: 21, points: '1,750 pts' },
-                      ].map((lead) => (
-                        <div
-                          key={lead.rank}
-                          className={`p-3.5 rounded-2xl flex items-center justify-between transition-all ${
-                            lead.isUser
-                              ? 'bg-[#E4E0EC]/40 dark:bg-[#8C60F3]/20 border border-[#8C60F3]/40 shadow-xs'
-                              : 'bg-[#F8F6FC] dark:bg-[#181530] border border-[#E4E0EC] dark:border-white/10 hover:bg-[#E4E0EC]/50 dark:hover:bg-[#1E193C]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <span
-                              className={`w-7 h-7 rounded-xl flex items-center justify-center font-bold text-xs ${
-                                lead.rank === 1
-                                  ? 'bg-amber-400 text-amber-950 shadow-xs'
-                                  : lead.rank === 2
-                                  ? 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200'
-                                  : lead.rank === 3
-                                  ? 'bg-amber-700/80 text-white'
-                                  : 'bg-white dark:bg-[#121026] text-slate-600 dark:text-slate-300 border border-[#E4E0EC] dark:border-white/10'
-                              }`}
-                            >
-                              {lead.rank}
-                            </span>
-                            <div>
-                              <p className="text-xs font-bold text-[#353148] dark:text-white flex items-center gap-1.5">
-                                {lead.name}
-                                {lead.isUser && (
-                                  <span className="text-[10px] bg-[#8C60F3] text-white px-1.5 py-0.2 rounded font-semibold">
-                                    You
-                                  </span>
-                                )}
-                              </p>
-                              <p className="text-[10px] text-[#8E8A9C] dark:text-slate-400">{lead.college}</p>
+                      {leaderboardEntries.length === 0 ? (
+                        <div className="p-6 rounded-2xl bg-[#F8F6FC] dark:bg-[#181530] border border-[#E4E0EC] dark:border-white/10 text-center text-xs text-[#8E8A9C] dark:text-slate-400">
+                          No solvers ranked yet. Complete your first challenge in the IDE Workspace to appear on the live Supabase leaderboard.
+                        </div>
+                      ) : (
+                        leaderboardEntries.map((lead) => (
+                          <div
+                            key={lead.rank}
+                            className={`p-3.5 rounded-2xl flex items-center justify-between transition-all ${
+                              lead.isUser
+                                ? 'bg-[#E4E0EC]/40 dark:bg-[#8C60F3]/20 border border-[#8C60F3]/40 shadow-xs'
+                                : 'bg-[#F8F6FC] dark:bg-[#181530] border border-[#E4E0EC] dark:border-white/10 hover:bg-[#E4E0EC]/50 dark:hover:bg-[#1E193C]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-3">
+                              <span
+                                className={`w-7 h-7 rounded-xl flex items-center justify-center font-bold text-xs ${
+                                  lead.rank === 1
+                                    ? 'bg-amber-400 text-amber-950 shadow-xs'
+                                    : lead.rank === 2
+                                    ? 'bg-slate-300 dark:bg-slate-700 text-slate-800 dark:text-slate-200'
+                                    : lead.rank === 3
+                                    ? 'bg-amber-700/80 text-white'
+                                    : 'bg-white dark:bg-[#121026] text-slate-600 dark:text-slate-300 border border-[#E4E0EC] dark:border-white/10'
+                                }`}
+                              >
+                                {lead.rank}
+                              </span>
+                              <div>
+                                <p className="text-xs font-bold text-[#353148] dark:text-white flex items-center gap-1.5">
+                                  {lead.name}
+                                  {lead.isUser && (
+                                    <span className="text-[10px] bg-[#5B46F6] text-white px-1.5 py-0.2 rounded font-semibold">
+                                      You
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[10px] text-[#8E8A9C] dark:text-slate-400 capitalize">
+                                  {lead.track} track
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="text-right tabular-nums">
+                              <p className="text-xs font-bold text-[#353148] dark:text-white">{lead.points} pts</p>
+                              <p className="text-[10px] text-[#8E8A9C] dark:text-slate-400">{lead.solved} solved</p>
                             </div>
                           </div>
-
-                          <div className="text-right">
-                            <p className="text-xs font-bold text-[#353148] dark:text-white">{lead.points}</p>
-                            <p className="text-[10px] text-[#8E8A9C] dark:text-slate-400">{lead.solved} solved</p>
-                          </div>
-                        </div>
-                      ))}
+                        ))
+                      )}
                     </div>
                   </div>
 

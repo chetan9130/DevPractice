@@ -22,15 +22,19 @@ const PROTECTED_API_ROUTES = [
   '/api/submissions',
   '/api/ai',
   '/api/admin',
-  '/api/auth/providers-status',
 ];
 
-function applySecurityHeaders(response: NextResponse): NextResponse {
+function applySecurityHeaders(response: NextResponse, request: NextRequest): NextResponse {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'DENY');
-  response.headers.set('X-XSS-Protection', '1; mode=block');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (request.nextUrl.protocol === 'https:') {
+    response.headers.set(
+      'Strict-Transport-Security',
+      'max-age=63072000; includeSubDomains; preload'
+    );
+  }
   return response;
 }
 
@@ -41,7 +45,9 @@ export async function middleware(request: NextRequest) {
   let isAuthenticated = false;
 
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const supabaseAnonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (supabaseUrl && supabaseAnonKey) {
     const supabase = createServerClient<Database>(supabaseUrl, supabaseAnonKey, {
@@ -71,15 +77,18 @@ export async function middleware(request: NextRequest) {
     const safeRedirect =
       pathname.startsWith('/') && !pathname.startsWith('//') ? pathname : '/dashboard';
     loginUrl.searchParams.set('redirect', safeRedirect);
-    return NextResponse.redirect(loginUrl);
+    return applySecurityHeaders(NextResponse.redirect(loginUrl), request);
   }
 
   const isProtectedApi = PROTECTED_API_ROUTES.some((route) => pathname.startsWith(route));
   if (isProtectedApi && !isAuthenticated) {
-    return NextResponse.json({ error: 'Authentication required.' }, { status: 401 });
+    return applySecurityHeaders(
+      NextResponse.json({ error: 'Authentication required.' }, { status: 401 }),
+      request
+    );
   }
 
-  return applySecurityHeaders(response);
+  return applySecurityHeaders(response, request);
 }
 
 export const config = {
