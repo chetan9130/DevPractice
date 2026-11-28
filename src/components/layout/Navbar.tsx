@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
@@ -12,73 +12,99 @@ import {
   LogOut,
   LayoutDashboard,
   Target,
-  Sparkles,
-  Terminal,
   Sun,
   Moon,
+  Menu,
+  X,
 } from 'lucide-react';
 
-export default function Navbar() {
+interface NavItem {
+  label: string;
+  href: string;
+  matchPrefix?: string;
+}
+
+const LOGGED_IN_LINKS: NavItem[] = [
+  { label: 'Home', href: '/dashboard', matchPrefix: '/dashboard' },
+  { label: 'Problems', href: '/problems', matchPrefix: '/problems' },
+  { label: 'Practice Modes', href: '/practice', matchPrefix: '/practice' },
+  { label: 'AI Assistant', href: '/dashboard?tab=AI%20Assistant' },
+  { label: 'Placement Tracks', href: '/assessments', matchPrefix: '/assessments' },
+];
+
+const PUBLIC_LINKS: NavItem[] = [
+  { label: 'Home', href: '/#home' },
+  { label: 'Practice Modes', href: '/#practice-modes' },
+  { label: 'AI Assistant', href: '/#ai-assistant' },
+  { label: 'Placement Tracks', href: '/#placement-tracks' },
+];
+
+function NavbarComponent() {
   const { user, isAuthenticated, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
 
-  if (pathname?.startsWith('/dashboard')) {
-    return null;
-  }
-
-  const handleLogout = () => {
-    logout();
+  const handleLogout = useCallback(async () => {
+    await logout();
     setDropdownOpen(false);
+    setMobileMenuOpen(false);
+    router.refresh();
     router.push('/login');
+  }, [logout, router]);
+
+  const navLinks = isAuthenticated ? LOGGED_IN_LINKS : PUBLIC_LINKS;
+
+  const isLinkActive = (item: NavItem) => {
+    if (!item.matchPrefix || !pathname) return false;
+    return pathname === item.matchPrefix || pathname.startsWith(`${item.matchPrefix}/`);
   };
 
   return (
-    <nav className="sticky top-0 z-50 w-full border-b border-slate-200 dark:border-white/10 bg-[#FAF9F7]/90 dark:bg-[#0C0D12]/85 backdrop-blur-md transition-colors duration-200">
+    <nav className="sticky top-0 z-50 w-full border-b border-[#E4E0EC] dark:border-white/10 bg-[#F8F6FC]/90 dark:bg-[#0B0914]/80 backdrop-blur-md transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-        {/* Brand Logo */}
+        {/* Brand Logo & Desktop Navigation */}
         <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="w-8 h-8 rounded-lg bg-[#5B46F6] flex items-center justify-center transition-transform group-hover:scale-[1.03]">
-              <Code2 className="w-4 h-4 text-white" />
+          <Link href={isAuthenticated ? '/dashboard' : '/'} className="flex items-center gap-2.5 group">
+            <div className="w-9 h-9 rounded-xl bg-[#7038F0] dark:bg-[#8C60F3] p-0.5 flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
+              <div className="w-full h-full bg-[#353148] dark:bg-[#121026] rounded-[10px] flex items-center justify-center">
+                <Code2 className="w-5 h-5 text-white" />
+              </div>
             </div>
-            <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
-              DevPractice
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xl font-bold tracking-tight text-[#353148] dark:text-white">
+                DevPractice
+              </span>
+              <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#7038F0]/10 dark:bg-[#8C60F3]/15 text-[#7038F0] dark:text-[#A78BFA] border border-[#7038F0]/20 dark:border-[#8C60F3]/30">
+                MVP
+              </span>
+            </div>
           </Link>
 
           {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center gap-1 text-sm font-medium text-[#8E8A9C] dark:text-slate-400">
-            <Link
-              href="/#home"
-              className="px-3 py-1.5 rounded-lg hover:text-[#353148] dark:hover:text-white hover:bg-[#E4E0EC]/40 dark:hover:bg-white/[0.06] transition-colors"
-            >
-              Home
-            </Link>
-            <Link
-              href="/#practice-modes"
-              className="px-3 py-1.5 rounded-lg hover:text-[#353148] dark:hover:text-white hover:bg-[#E4E0EC]/40 dark:hover:bg-white/[0.06] transition-colors"
-            >
-              Practice Modes
-            </Link>
-            <Link
-              href="/#ai-assistant"
-              className="px-3 py-1.5 rounded-lg hover:text-[#353148] dark:hover:text-white hover:bg-[#E4E0EC]/40 dark:hover:bg-white/[0.06] transition-colors"
-            >
-              AI Assistant
-            </Link>
-            <Link
-              href="/#placement-tracks"
-              className="px-3 py-1.5 rounded-lg hover:text-[#353148] dark:hover:text-white hover:bg-[#E4E0EC]/40 dark:hover:bg-white/[0.06] transition-colors"
-            >
-              Placement Tracks
-            </Link>
+          <div className="hidden md:flex items-center gap-1 text-sm font-medium">
+            {navLinks.map((item) => {
+              const active = isLinkActive(item);
+              return (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  className={`px-3 py-1.5 rounded-lg transition-colors ${
+                    active
+                      ? 'text-[#7038F0] dark:text-[#A78BFA] bg-[#7038F0]/10 dark:bg-[#8C60F3]/15 font-semibold'
+                      : 'text-[#8E8A9C] dark:text-slate-400 hover:text-[#353148] dark:hover:text-white hover:bg-[#E4E0EC]/40 dark:hover:bg-white/[0.06]'
+                  }`}
+                >
+                  {item.label}
+                </Link>
+              );
+            })}
           </div>
         </div>
 
-        {/* Right Section / Theme Switcher & Auth Controls */}
+        {/* Right Section / Theme Switcher, Auth Controls & Mobile Menu Button */}
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Theme Toggle Button */}
           <button
@@ -101,7 +127,7 @@ export default function Navbar() {
           {isAuthenticated && user ? (
             <div className="relative">
               <button
-                onClick={() => setDropdownOpen(!dropdownOpen)}
+                onClick={() => setDropdownOpen((prev) => !prev)}
                 className="flex items-center gap-2.5 p-1.5 pl-3 rounded-full bg-white dark:bg-[#121026] border border-[#E4E0EC] dark:border-white/10 hover:border-[#7038F0]/40 dark:hover:border-[#8C60F3]/40 text-sm transition-all focus:outline-none shadow-xs"
               >
                 {/* Token Badge */}
@@ -144,10 +170,10 @@ export default function Navbar() {
                   <Link
                     href="/dashboard?view=ide"
                     onClick={() => setDropdownOpen(false)}
-                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[#353148] dark:text-slate-200 hover:bg-[#F8F6FC] dark:hover:bg-white/[0.06] transition-colors font-medium text-xs text-[#7038F0] dark:text-[#A78BFA]"
+                    className="flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-[#F8F6FC] dark:hover:bg-white/[0.06] transition-colors font-medium text-xs text-[#7038F0] dark:text-[#A78BFA]"
                   >
                     <Code2 className="w-4 h-4 text-[#7038F0] dark:text-[#8C60F3]" />
-                    <span>Launch IDE Workspace</span>
+                    <span>IDE Workspace</span>
                   </Link>
 
                   <Link
@@ -156,7 +182,7 @@ export default function Navbar() {
                     className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[#353148] dark:text-slate-200 hover:bg-[#F8F6FC] dark:hover:bg-white/[0.06] transition-colors"
                   >
                     <LayoutDashboard className="w-4 h-4 text-[#7038F0] dark:text-[#8C60F3]" />
-                    <span>Dashboard & Analytics</span>
+                    <span>Dashboard</span>
                   </Link>
 
                   <Link
@@ -165,7 +191,7 @@ export default function Navbar() {
                     className="flex items-center gap-2.5 px-3 py-2 rounded-xl text-[#353148] dark:text-slate-200 hover:bg-[#F8F6FC] dark:hover:bg-white/[0.06] transition-colors"
                   >
                     <Target className="w-4 h-4 text-[#7038F0] dark:text-[#8C60F3]" />
-                    <span>Change Learning Goal</span>
+                    <span>Learning Goal</span>
                   </Link>
 
                   <button
@@ -195,8 +221,43 @@ export default function Navbar() {
               </Link>
             </div>
           )}
+
+          {/* Mobile Hamburger */}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            className="md:hidden w-9 h-9 rounded-xl border border-[#E4E0EC] dark:border-white/10 bg-white dark:bg-[#121026] text-[#353148] dark:text-slate-200 flex items-center justify-center"
+            aria-label="Toggle navigation menu"
+          >
+            {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
         </div>
       </div>
+
+      {/* Mobile Navigation Drawer */}
+      {mobileMenuOpen && (
+        <div className="md:hidden border-t border-[#E4E0EC] dark:border-white/10 bg-[#F8F6FC] dark:bg-[#0B0914] px-4 py-3 space-y-1">
+          {navLinks.map((item) => {
+            const active = isLinkActive(item);
+            return (
+              <Link
+                key={item.label}
+                href={item.href}
+                onClick={() => setMobileMenuOpen(false)}
+                className={`block px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  active
+                    ? 'text-[#7038F0] dark:text-[#A78BFA] bg-[#7038F0]/10 dark:bg-[#8C60F3]/15 font-semibold'
+                    : 'text-[#353148] dark:text-slate-300 hover:bg-[#E4E0EC]/40 dark:hover:bg-white/[0.06]'
+                }`}
+              >
+                {item.label}
+              </Link>
+            );
+          })}
+        </div>
+      )}
     </nav>
   );
 }
+
+export default React.memo(NavbarComponent);

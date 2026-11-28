@@ -1,28 +1,29 @@
-import { createClient, SupabaseClient } from '@supabase/supabase-js';
-
-let cachedAdminClient: SupabaseClient | null = null;
+import { createServerClient } from '@supabase/ssr';
+import { cookies } from 'next/headers';
+import { env } from '@/config/env';
+import { Database } from '@/types/database.types';
 
 /**
- * Returns a server-only Supabase admin client using SUPABASE_SERVICE_ROLE_KEY.
- * Returns null if Supabase environment variables are not configured.
- * NEVER import this module in client components.
+ * Server-side Supabase client (per-request cookies for RSC, Route Handlers, Server Actions).
  */
-export function getSupabaseAdmin(): SupabaseClient | null {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
-  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+export async function createSupabaseServerClient() {
+  const cookieStore = await cookies();
 
-  if (!url || !serviceKey) {
-    return null;
-  }
-
-  if (!cachedAdminClient) {
-    cachedAdminClient = createClient(url, serviceKey, {
-      auth: {
-        persistSession: false,
-        autoRefreshToken: false,
+  return createServerClient<Database>(env.supabaseUrl, env.supabaseAnonKey, {
+    cookies: {
+      getAll() {
+        return cookieStore.getAll();
       },
-    });
-  }
-
-  return cachedAdminClient;
+      setAll(cookiesToSet) {
+        try {
+          cookiesToSet.forEach(({ name, value, options }) => {
+            cookieStore.set(name, value, options);
+          });
+        } catch {
+          // Called from a Server Component where setting cookies is a no-op;
+          // middleware handles refreshing the session cookie.
+        }
+      },
+    },
+  });
 }

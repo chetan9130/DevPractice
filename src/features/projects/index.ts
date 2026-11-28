@@ -1,0 +1,1 @@
+export const PROJECTS_FEATURE_VERSION = '1.0.0';

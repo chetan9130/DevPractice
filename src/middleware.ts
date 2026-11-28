@@ -1,66 +1,98 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { getToken } from 'next-auth/jwt';
+import { createServerClient } from '@supabase/ssr';
+import { Database } from '@/types/database.types';
 
-// Routes that require authentication
-const PROTECTED_ROUTES = ['/dashboard', '/onboarding'];
+const PROTECTED_ROUTES = [
+  '/dashboard',
+  '/onboarding',
+  '/problems',
+  '/practice',
+  '/projects',
+  '/assessments',
+  '/submissions',
+  '/leaderboard',
+  '/admin',
+];
 
-// API routes that require authentication (providers-status is intentionally public: returns non-secret booleans for login UI)
-const PROTECTED_API_ROUTES = ['/api/execute', '/api/ai', '/api/user', '/api/progress', '/api/leaderboard'];
+const PROTECTED_API_ROUTES = [
+  '/api/execute',
+  '/api/run',
+  '/api/submit',
+  '/api/submissions',
+  '/api/ai',
+  '/api/admin',
+];
 
 function applySecurityHeaders(response: NextResponse, request: NextRequest): NextResponse {
   response.headers.set('X-Content-Type-Options', 'nosniff');
   response.headers.set('X-Frame-Options', 'DENY');
   response.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin');
   response.headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-
-  // Enforce HSTS when served over HTTPS
   if (request.nextUrl.protocol === 'https:') {
     response.headers.set(
       'Strict-Transport-Security',
       'max-age=63072000; includeSubDomains; preload'
     );
   }
-
   return response;
 }
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  // NextAuth routes and public provider status handle their own access
-  if (pathname.startsWith('/api/auth/')) {
-    return applySecurityHeaders(NextResponse.next(), request);
+  let response = NextResponse.next({ request });
+  let isAuthenticated = false;
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey =
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
+  if (supabaseUrl && supabaseAnonKey) {
+    const supabase = createServerClient<Database>(supabaseUrl, supabaseAnonKey, {
+      cookies: {
+        getAll() {
+          return request.cookies.getAll();
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value));
+          response = NextResponse.next({ request });
+          cookiesToSet.forEach(({ name, value, options }) =>
+            response.cookies.set(name, value, options)
+          );
+        },
+      },
+    });
+
+    const { data } = await supabase.auth.getUser();
+    if (data.user) {
+      isAuthenticated = true;
+    }
   }
 
-  const token = await getToken({
-    req: request,
-    secret: process.env.NEXTAUTH_SECRET,
-  });
-
-  // Protect server-rendered pages
   const isProtectedRoute = PROTECTED_ROUTES.some((route) => pathname.startsWith(route));
-  if (isProtectedRoute && !token) {
+  if (isProtectedRoute && !isAuthenticated) {
     const loginUrl = new URL('/login', request.url);
-    loginUrl.searchParams.set('redirect', pathname);
+    const safeRedirect =
+      pathname.startsWith('/') && !pathname.startsWith('//') ? pathname : '/dashboard';
+    loginUrl.searchParams.set('redirect', safeRedirect);
     return applySecurityHeaders(NextResponse.redirect(loginUrl), request);
   }
 
-  // Protect API routes at the middleware level
   const isProtectedApi = PROTECTED_API_ROUTES.some((route) => pathname.startsWith(route));
-  if (isProtectedApi && !token) {
+  if (isProtectedApi && !isAuthenticated) {
     return applySecurityHeaders(
       NextResponse.json({ error: 'Authentication required.' }, { status: 401 }),
       request
     );
   }
 
-  return applySecurityHeaders(NextResponse.next(), request);
+  return applySecurityHeaders(response, request);
 }
 
 export const config = {
   matcher: [
-    // Match all routes except static files and Next.js internals
     '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 };

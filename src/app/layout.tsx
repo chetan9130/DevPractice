@@ -4,7 +4,6 @@ import { AuthProvider } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeContext';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
-import NextAuthProvider from '@/components/providers/NextAuthProvider';
 
 export const metadata: Metadata = {
   title: 'DevPractice — Real-World Engineering Practice & Assessment',
@@ -57,17 +56,15 @@ export default function RootLayout({
         >
           Skip to main content
         </a>
-        <NextAuthProvider>
-          <AuthProvider>
-            <ThemeProvider>
-              <Navbar />
-              <main id="main-content" className="flex-1 relative z-10">
-                {children}
-              </main>
-              <Footer />
-            </ThemeProvider>
-          </AuthProvider>
-        </NextAuthProvider>
+        <AuthProvider>
+          <ThemeProvider>
+            <Navbar />
+            <main id="main-content" className="flex-1 relative z-10">
+              {children}
+            </main>
+            <Footer />
+          </ThemeProvider>
+        </AuthProvider>
       </body>
     </html>
   );
