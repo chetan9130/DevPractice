@@ -5,7 +5,6 @@ import { ThemeProvider } from '@/context/ThemeContext';
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 
-import NextAuthProvider from '@/components/providers/NextAuthProvider';
 import StarrySky from '@/components/ui/starry-sky';
 
 export const metadata: Metadata = {
@@ -47,16 +46,14 @@ export default function RootLayout({
         />
       </head>
       <body className="bg-[#F8F6FC] text-[#353148] dark:bg-[#0B0914] dark:text-slate-100 min-h-screen flex flex-col antialiased selection:bg-[#7038F0]/20 selection:text-[#353148] dark:selection:text-white transition-colors duration-200 relative">
-        <NextAuthProvider>
-          <AuthProvider>
-            <ThemeProvider>
-              <StarrySky />
-              <Navbar />
-              <main className="flex-1 relative z-10">{children}</main>
-              <Footer />
-            </ThemeProvider>
-          </AuthProvider>
-        </NextAuthProvider>
+        <AuthProvider>
+          <ThemeProvider>
+            <StarrySky />
+            <Navbar />
+            <main className="flex-1 relative z-10">{children}</main>
+            <Footer />
+          </ThemeProvider>
+        </AuthProvider>
       </body>
     </html>
   );
