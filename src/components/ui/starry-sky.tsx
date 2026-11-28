@@ -2,138 +2,141 @@
 
 import React, { useEffect, useRef } from 'react';
 
-const createStarStyle = (imagePath: string, duration: string, delay?: string) => ({
-  WebkitMaskImage: `url('${imagePath}')`,
-  maskImage: `url('${imagePath}')`,
-  WebkitMaskSize: '512px 512px',
-  maskSize: '512px 512px',
-  WebkitMaskRepeat: 'repeat',
-  maskRepeat: 'repeat',
-  animationDuration: duration,
-  ...(delay ? { animationDelay: delay } : {}),
-});
+interface Star {
+  x: number;
+  y: number;
+  radius: number;
+  depth: number;
+  baseAlpha: number;
+  phase: number;
+  speed: number;
+}
 
-export default function StarrySky() {
-  const z1Ref = useRef<HTMLDivElement>(null);
-  const z2Ref = useRef<HTMLDivElement>(null);
-  const z3Ref = useRef<HTMLDivElement>(null);
+/**
+ * Single-canvas StarrySky background isolated from React state via React.memo().
+ * Replaces 12 nested DOM mask layers to eliminate scroll lag.
+ */
+function StarrySkyComponent() {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    let mouseX = 0;
-    let mouseY = 0;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+    const resize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+
+    // Generate lightweight starfield across 3 depth layers
+    const STAR_COUNT = 140;
+    const stars: Star[] = Array.from({ length: STAR_COUNT }, (_, i) => {
+      const depth = (i % 3) + 1;
+      return {
+        x: Math.random() * width,
+        y: Math.random() * height,
+        radius: depth === 1 ? 1.4 : depth === 2 ? 1.0 : 0.7,
+        depth,
+        baseAlpha: depth === 1 ? 0.85 : depth === 2 ? 0.55 : 0.35,
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.0012 + Math.random() * 0.0018,
+      };
+    });
+
+    let isDark = document.documentElement.classList.contains('dark');
+    const themeObserver = new MutationObserver(() => {
+      isDark = document.documentElement.classList.contains('dark');
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['class', 'data-theme'],
+    });
+
     let targetX = 0;
     let targetY = 0;
-    let animationFrameId: number;
+    let mouseX = 0;
+    let mouseY = 0;
 
     const handleMouseMove = (e: MouseEvent) => {
-      targetX = e.clientX;
-      targetY = e.clientY;
+      targetX = (e.clientX / width - 0.5) * 24;
+      targetY = (e.clientY / height - 0.5) * 24;
     };
 
     window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    window.addEventListener('resize', resize, { passive: true });
 
-    const ratio = 0.04;
-    const animate = () => {
-      mouseX += (targetX - mouseX) * 0.05;
-      mouseY += (targetY - mouseY) * 0.05;
+    let animationFrameId = 0;
+    let lastDraw = 0;
+    const FRAME_INTERVAL = 50; // ~20fps twinkle cap keeps main thread & scroll silky
 
-      const pX = -mouseX * ratio;
-      const pY = -mouseY * ratio;
+    const draw = (now: number) => {
+      if (!document.hidden && (now - lastDraw >= FRAME_INTERVAL || prefersReducedMotion)) {
+        lastDraw = now;
+        mouseX += (targetX - mouseX) * 0.08;
+        mouseY += (targetY - mouseY) * 0.08;
 
-      if (z1Ref.current) {
-        z1Ref.current.style.transform = `translate(-50%, -50%) translate3d(${pX}px, ${pY}px, 0)`;
+        ctx.clearRect(0, 0, width, height);
+
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          const twinkle = prefersReducedMotion
+            ? 1
+            : 0.55 + 0.45 * Math.sin(now * s.speed + s.phase);
+          const alpha = s.baseAlpha * twinkle;
+
+          const px = (s.x - mouseX * (s.depth * 0.35) + width) % width;
+          const py = (s.y - mouseY * (s.depth * 0.35) + height) % height;
+
+          ctx.fillStyle = isDark
+            ? `rgba(224, 231, 255, ${alpha})`
+            : `rgba(112, 56, 240, ${alpha * 0.55})`;
+
+          ctx.beginPath();
+          ctx.arc(px, py, s.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
-      if (z2Ref.current) {
-        z2Ref.current.style.transform = `translate(-50%, -50%) translate3d(${pX * 0.7}px, ${pY * 0.7}px, 0) rotate(217deg)`;
-      }
-      if (z3Ref.current) {
-        z3Ref.current.style.transform = `translate(-50%, -50%) translate3d(${pX * 0.4}px, ${pY * 0.4}px, 0) rotate(71deg)`;
-      }
 
-      animationFrameId = requestAnimationFrame(animate);
+      if (!prefersReducedMotion) {
+        animationFrameId = requestAnimationFrame(draw);
+      }
     };
 
-    animationFrameId = requestAnimationFrame(animate);
+    animationFrameId = requestAnimationFrame(draw);
 
     return () => {
       window.removeEventListener('mousemove', handleMouseMove);
-      cancelAnimationFrame(animationFrameId);
+      window.removeEventListener('resize', resize);
+      themeObserver.disconnect();
+      if (animationFrameId) cancelAnimationFrame(animationFrameId);
     };
   }, []);
 
   return (
-    <div
+    <canvas
+      ref={canvasRef}
       aria-hidden="true"
-      className="fixed inset-0 pointer-events-none z-0 overflow-hidden opacity-65 dark:opacity-95 transition-opacity duration-700"
-    >
-      {/* Layer 3 - Distant background stars */}
-      <div
-        ref={z3Ref}
-        className="absolute top-1/2 left-1/2 w-[220vmax] h-[220vmax] origin-center will-change-transform"
-      >
-        <div
-          className="absolute inset-0 bg-[#8C60F3] dark:bg-[#E0E7FF] animate-opacity"
-          style={createStarStyle('/images/stars/topleft.png', '5s')}
-        />
-        <div
-          className="absolute inset-0 bg-[#8C60F3] dark:bg-[#E0E7FF] animate-opacity"
-          style={createStarStyle('/images/stars/topright.png', '9s')}
-        />
-        <div
-          className="absolute inset-0 bg-[#8C60F3] dark:bg-[#E0E7FF] animate-opacity"
-          style={createStarStyle('/images/stars/bottomleft.png', '7s')}
-        />
-        <div
-          className="absolute inset-0 bg-[#8C60F3] dark:bg-[#E0E7FF] animate-opacity"
-          style={createStarStyle('/images/stars/bottomright.png', '10.17s')}
-        />
-      </div>
-
-      {/* Layer 2 - Midground stars */}
-      <div
-        ref={z2Ref}
-        className="absolute top-1/2 left-1/2 w-[220vmax] h-[220vmax] origin-center will-change-transform"
-      >
-        <div
-          className="absolute inset-0 bg-[#5E26E5] dark:bg-slate-200 animate-opacity"
-          style={createStarStyle('/images/stars/topleft.png', '9s', '1.33s')}
-        />
-        <div
-          className="absolute inset-0 bg-[#5E26E5] dark:bg-slate-200 animate-opacity"
-          style={createStarStyle('/images/stars/topright.png', '5s', '1.33s')}
-        />
-        <div
-          className="absolute inset-0 bg-[#5E26E5] dark:bg-slate-200 animate-opacity"
-          style={createStarStyle('/images/stars/bottomleft.png', '6.33s', '2.11s')}
-        />
-        <div
-          className="absolute inset-0 bg-[#5E26E5] dark:bg-slate-200 animate-opacity"
-          style={createStarStyle('/images/stars/bottomright.png', '10.17s', '2.11s')}
-        />
-      </div>
-
-      {/* Layer 1 - Foreground bright stars */}
-      <div
-        ref={z1Ref}
-        className="absolute top-1/2 left-1/2 w-[220vmax] h-[220vmax] origin-center will-change-transform"
-      >
-        <div
-          className="absolute inset-0 bg-[#7038F0] dark:bg-white animate-opacity"
-          style={createStarStyle('/images/stars/topleft.png', '7s', '1.33s')}
-        />
-        <div
-          className="absolute inset-0 bg-[#7038F0] dark:bg-white animate-opacity"
-          style={createStarStyle('/images/stars/topright.png', '5s', '2.11s')}
-        />
-        <div
-          className="absolute inset-0 bg-[#7038F0] dark:bg-white animate-opacity"
-          style={createStarStyle('/images/stars/bottomleft.png', '9s', '1.33s')}
-        />
-        <div
-          className="absolute inset-0 bg-[#7038F0] dark:bg-white animate-opacity"
-          style={createStarStyle('/images/stars/bottomright.png', '5s', '0.8s')}
-        />
-      </div>
-    </div>
+      className="fixed inset-0 pointer-events-none z-0 opacity-75 dark:opacity-95 transition-opacity duration-500"
+    />
   );
 }
+
+const StarrySky = React.memo(StarrySkyComponent);
+export default StarrySky;

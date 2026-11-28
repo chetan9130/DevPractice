@@ -1,5 +1,24 @@
 export type SupportedLanguage = 'javascript' | 'typescript' | 'python' | 'java' | 'c' | 'cpp';
 
+export type ProblemCategory = 'web-development' | 'full-stack' | 'ai' | 'machine-learning';
+
+export type ProblemDifficulty = 'Easy' | 'Medium' | 'Hard';
+
+export type ProblemMode = 'debugging' | 'rescue' | 'feature' | 'interview';
+
+export type ProblemStatus = 'solved' | 'attempted' | 'unsolved';
+
+export interface ProblemListItem {
+  id: string;
+  slug: string;
+  title: string;
+  difficulty: ProblemDifficulty;
+  category: ProblemCategory;
+  tags: string[];
+  language: SupportedLanguage;
+  status: ProblemStatus;
+}
+
 export interface IDEFile {
   id: string;
   name: string;
@@ -78,10 +97,12 @@ export interface AIAssistantMessage {
 
 export interface Challenge {
   id: string;
+  dbId?: string;
   title: string;
-  mode: 'debugging' | 'rescue' | 'feature' | 'interview';
+  mode: ProblemMode;
+  category?: ProblemCategory;
   language: SupportedLanguage;
-  difficulty: 'Easy' | 'Medium' | 'Hard';
+  difficulty: ProblemDifficulty;
   estimatedTime: string;
   description: string;
   instructions: string[];
@@ -90,6 +111,9 @@ export interface Challenge {
   solutionHints: string[];
   hints?: string[];
   tags?: string[];
+  aiEnabled?: boolean;
+  isPublished?: boolean;
+  updatedAt?: string;
   scenarioContext?: string;
   inputFormat?: string;
   outputFormat?: string;
@@ -97,4 +121,3 @@ export interface Challenge {
   sampleScenarios?: Array<{ title: string; input: string; output: string; explanation: string }>;
   architectureNotes?: string;
 }
-

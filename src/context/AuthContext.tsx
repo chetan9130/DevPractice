@@ -1,282 +1,312 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { useSession, signOut } from 'next-auth/react';
-import { User, Session, AuthContextType, GoalType, ExperienceLevel, PreferredLanguage } from '@/types/auth';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import type { User as SupabaseUser } from '@supabase/supabase-js';
+import { createSupabaseBrowserClient, isSupabaseConfigured } from '@/lib/supabase/client';
 import {
-  getActiveSession,
-  saveActiveSession,
-  clearActiveSession,
-  getStoredUsers,
-  saveStoredUsers,
-  generateToken,
-  initMockDb,
-} from '@/lib/session';
+  User,
+  Profile,
+  AuthContextType,
+  AuthResult,
+  GoalType,
+  ExperienceLevel,
+  PreferredLanguage,
+  UserRole,
+} from '@/types/auth';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+function mapToAppUser(sbUser: SupabaseUser, profile: Profile | null): User {
+  const email = profile?.email || sbUser.email || '';
+  const name =
+    profile?.name ||
+    (sbUser.user_metadata?.name as string | undefined) ||
+    (sbUser.user_metadata?.full_name as string | undefined) ||
+    email.split('@')[0] ||
+    'Student';
+
+  return {
+    id: sbUser.id,
+    name,
+    email,
+    avatar: sbUser.user_metadata?.avatar_url as string | undefined,
+    role: (profile?.role as UserRole) || 'student',
+    provider: (sbUser.app_metadata?.provider as string) || 'email',
+    onboarded: Boolean(profile?.onboarded),
+    goal: (profile?.goal as GoalType | undefined) ?? undefined,
+    experienceLevel: (profile?.experience_level as ExperienceLevel | undefined) ?? undefined,
+    preferredLanguage: (profile?.preferred_language as PreferredLanguage | undefined) ?? undefined,
+    createdAt: profile?.created_at || sbUser.created_at,
+    tokenBalance: profile?.token_balance ?? 15000,
+  };
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
-  const [session, setSession] = useState<Session | null>(null);
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const supabase = useMemo(
+    () => (isSupabaseConfigured() ? createSupabaseBrowserClient() : null),
+    []
+  );
 
-  // Sync NextAuth session if available
-  const { data: nextAuthSession, status: nextAuthStatus } = useSession();
+  const [sbUser, setSbUser] = useState<SupabaseUser | null>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
 
-  // Load local session from storage on mount
-  useEffect(() => {
-    initMockDb();
-    const currentSession = getActiveSession();
-    if (currentSession) {
-      setUser(currentSession.user);
-      setSession(currentSession);
-    }
-    setIsLoading(false);
-  }, []);
+  const loadProfile = useCallback(
+    async (authUser: SupabaseUser): Promise<Profile | null> => {
+      if (!supabase) return null;
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', authUser.id)
+        .maybeSingle();
 
-  // Sync NextAuth login into DevPractice session state
-  useEffect(() => {
-    if (nextAuthStatus === 'authenticated' && nextAuthSession?.user?.email) {
-      const email = nextAuthSession.user.email.toLowerCase();
-      const users = getStoredUsers();
-      let existingUser = users.find((u) => u.email.toLowerCase() === email);
-
-      if (!existingUser) {
-        const providerName = (nextAuthSession.user as any).provider || 'oauth';
-        existingUser = {
-          id: (nextAuthSession.user as any).id || `usr_${Date.now()}`,
-          name: nextAuthSession.user.name || email.split('@')[0],
-          email,
-          avatar: nextAuthSession.user.image || undefined,
-          role: 'learner',
-          provider: providerName,
-          onboarded: false, // first-time oauth users choose goal
-          createdAt: new Date().toISOString(),
-          tokenBalance: 15000,
-        };
-        users.push(existingUser);
-        saveStoredUsers(users);
+      if (!error && data) {
+        return data as unknown as Profile;
       }
 
-      const active: Session = {
-        token: generateToken(existingUser.id),
-        user: existingUser,
-        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
-      };
+      // Ensure profile row exists if trigger did not run yet
+      const email = authUser.email ?? '';
+      const name =
+        (authUser.user_metadata?.name as string | undefined) ||
+        email.split('@')[0] ||
+        'Student';
 
-      saveActiveSession(active);
-      setUser(existingUser);
-      setSession(active);
+      const { data: inserted } = await supabase
+        .from('profiles')
+        .upsert(
+          {
+            id: authUser.id,
+            email,
+            name,
+            role: 'student',
+          },
+          { onConflict: 'id' }
+        )
+        .select('*')
+        .single();
+
+      return (inserted as unknown as Profile) ?? null;
+    },
+    [supabase]
+  );
+
+  useEffect(() => {
+    if (!supabase) {
+      setLoading(false);
+      return;
     }
-  }, [nextAuthSession, nextAuthStatus]);
 
-  const login = async (email: string, password?: string): Promise<{ success: boolean; error?: string }> => {
-    setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 600));
+    let mounted = true;
 
-    const cleanEmail = email.trim().toLowerCase();
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setIsLoading(false);
-      return { success: false, error: 'Please enter a valid email address.' };
-    }
+    const init = async () => {
+      try {
+        const {
+          data: { user: currentUser },
+        } = await supabase.auth.getUser();
+        if (!mounted) return;
+        setSbUser(currentUser);
+        if (currentUser) {
+          const prof = await loadProfile(currentUser);
+          if (mounted) setProfile(prof);
+        } else {
+          setProfile(null);
+        }
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
 
-    const users = getStoredUsers();
-    let existingUser = users.find((u) => u.email.toLowerCase() === cleanEmail);
+    init();
 
-    if (!existingUser) {
-      const newUser: User = {
-        id: `usr_${Date.now()}`,
-        name: cleanEmail.split('@')[0],
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(async (_event, session) => {
+      if (!mounted) return;
+      const nextUser = session?.user ?? null;
+      setSbUser(nextUser);
+      if (nextUser) {
+        const prof = await loadProfile(nextUser);
+        if (mounted) setProfile(prof);
+      } else {
+        setProfile(null);
+      }
+      setLoading(false);
+    });
+
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
+  }, [supabase, loadProfile]);
+
+  const signIn = useCallback(
+    async (email: string, password: string): Promise<AuthResult> => {
+      if (!supabase) {
+        return { success: false, error: 'Supabase is not configured.' };
+      }
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanEmail || !password) {
+        return { success: false, error: 'Email and password are required.' };
+      }
+
+      const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
-        role: 'learner',
-        provider: 'email',
-        onboarded: false,
-        createdAt: new Date().toISOString(),
-        tokenBalance: 10000,
-      };
-      users.push(newUser);
-      saveStoredUsers(users);
-      existingUser = newUser;
+        password,
+      });
+
+      if (error) {
+        return { success: false, error: error.message };
+      }
+
+      if (data.user) {
+        setSbUser(data.user);
+        const prof = await loadProfile(data.user);
+        setProfile(prof);
+      }
+
+      return { success: true };
+    },
+    [supabase, loadProfile]
+  );
+
+  const signUp = useCallback(
+    async (name: string, email: string, password: string): Promise<AuthResult> => {
+      if (!supabase) {
+        return { success: false, error: 'Supabase is not configured.' };
+      }
+      const cleanName = name.trim();
+      const cleanEmail = email.trim().toLowerCase();
+      if (!cleanName) {
+        return { success: false, error: 'Name is required.' };
+      }
+      if (!cleanEmail || !cleanEmail.includes('@')) {
+        return { success: false, error: 'Please provide a valid email address.' };
+      }
+
+      const { data, error } = await supabase.auth.signUp({
+        email: cleanEmail,
+        password,
+        options: {
+          data: { name: cleanName },
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
+        },
+      });
+
+      if (error) {
+        return { success: false, error: error.message };
+      }
+
+      if (data.user) {
+        setSbUser(data.user);
+        const prof = await loadProfile(data.user);
+        setProfile(prof);
+      }
+
+      return { success: true };
+    },
+    [supabase, loadProfile]
+  );
+
+  const signInWithOAuth = useCallback(
+    async (
+      provider: 'google' | 'github' | 'microsoft',
+      redirectTo: string = '/dashboard'
+    ): Promise<AuthResult> => {
+      if (!supabase) {
+        return { success: false, error: 'Supabase is not configured.' };
+      }
+      const safeNext =
+        redirectTo.startsWith('/') && !redirectTo.startsWith('//') ? redirectTo : '/dashboard';
+      const sbProvider = provider === 'microsoft' ? 'azure' : provider;
+
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: sbProvider,
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`,
+        },
+      });
+
+      if (error) {
+        return { success: false, error: error.message };
+      }
+      return { success: true };
+    },
+    [supabase]
+  );
+
+  const signOut = useCallback(async () => {
+    if (supabase) {
+      await supabase.auth.signOut();
     }
+    setSbUser(null);
+    setProfile(null);
+  }, [supabase]);
 
-    const newSession: Session = {
-      token: generateToken(existingUser.id),
-      user: existingUser,
-      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
-    };
+  const setUserGoal = useCallback(
+    async (
+      goal: GoalType,
+      experienceLevel: ExperienceLevel,
+      preferredLanguage: PreferredLanguage
+    ): Promise<AuthResult> => {
+      if (!supabase || !sbUser) {
+        return { success: false, error: 'User is not authenticated.' };
+      }
 
-    saveActiveSession(newSession);
-    setUser(existingUser);
-    setSession(newSession);
-    setIsLoading(false);
-    return { success: true };
-  };
+      const { data, error } = await supabase
+        .from('profiles')
+        .update({
+          goal,
+          experience_level: experienceLevel,
+          preferred_language: preferredLanguage,
+          onboarded: true,
+        })
+        .eq('id', sbUser.id)
+        .select('*')
+        .single();
 
-  const signup = async (
-    name: string,
-    email: string,
-    password?: string
-  ): Promise<{ success: boolean; error?: string }> => {
-    setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 600));
+      if (error) {
+        return { success: false, error: error.message };
+      }
 
-    const cleanName = name.trim();
-    const cleanEmail = email.trim().toLowerCase();
+      setProfile(data as unknown as Profile);
+      return { success: true };
+    },
+    [supabase, sbUser]
+  );
 
-    if (!cleanName) {
-      setIsLoading(false);
-      return { success: false, error: 'Name is required.' };
-    }
-    if (!cleanEmail || !cleanEmail.includes('@')) {
-      setIsLoading(false);
-      return { success: false, error: 'Please provide a valid email address.' };
-    }
+  const login = useCallback(
+    (email: string, password: string = '') => signIn(email, password),
+    [signIn]
+  );
 
-    const users = getStoredUsers();
-    const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
-    if (existing) {
-      setIsLoading(false);
-      return { success: false, error: 'An account with this email already exists. Please log in.' };
-    }
+  const signup = useCallback(
+    (name: string, email: string, password: string = '') => signUp(name, email, password),
+    [signUp]
+  );
 
-    const newUser: User = {
-      id: `usr_${Date.now()}`,
-      name: cleanName,
-      email: cleanEmail,
-      role: 'learner',
-      provider: 'email',
-      onboarded: false,
-      createdAt: new Date().toISOString(),
-      tokenBalance: 12000,
-    };
-
-    users.push(newUser);
-    saveStoredUsers(users);
-
-    const newSession: Session = {
-      token: generateToken(newUser.id),
-      user: newUser,
-      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
-    };
-
-    saveActiveSession(newSession);
-    setUser(newUser);
-    setSession(newSession);
-    setIsLoading(false);
-    return { success: true };
-  };
-
-  const loginWithOAuth = async (
-    provider: 'google' | 'github' | 'microsoft'
-  ): Promise<{ success: boolean; error?: string }> => {
-    setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 800));
-
-    let mockEmail = 'dev.learner@gmail.com';
-    let mockName = 'Dev Learner';
-    let mockAvatar = 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80';
-
-    if (provider === 'github') {
-      mockEmail = 'codehero@github.com';
-      mockName = 'OctoCoder';
-      mockAvatar = 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=150&auto=format&fit=crop&q=80';
-    } else if (provider === 'microsoft') {
-      mockEmail = 'student@university.onmicrosoft.com';
-      mockName = 'Campus Developer';
-      mockAvatar = 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80';
-    }
-
-    const users = getStoredUsers();
-    let existingUser = users.find((u) => u.email.toLowerCase() === mockEmail.toLowerCase());
-
-    if (!existingUser) {
-      existingUser = {
-        id: `usr_${provider}_${Date.now()}`,
-        name: mockName,
-        email: mockEmail,
-        avatar: mockAvatar,
-        role: 'learner',
-        provider,
-        onboarded: false,
-        createdAt: new Date().toISOString(),
-        tokenBalance: 15000,
-      };
-      users.push(existingUser);
-      saveStoredUsers(users);
-    }
-
-    const newSession: Session = {
-      token: generateToken(existingUser.id),
-      user: existingUser,
-      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
-    };
-
-    saveActiveSession(newSession);
-    setUser(existingUser);
-    setSession(newSession);
-    setIsLoading(false);
-    return { success: true };
-  };
-
-  const setUserGoal = async (
-    goal: GoalType,
-    experienceLevel: ExperienceLevel,
-    preferredLanguage: PreferredLanguage
-  ): Promise<{ success: boolean; error?: string }> => {
-    if (!user || !session) {
-      return { success: false, error: 'User is not authenticated.' };
-    }
-
-    const updatedUser: User = {
-      ...user,
-      goal,
-      experienceLevel,
-      preferredLanguage,
-      onboarded: true,
-    };
-
-    const users = getStoredUsers();
-    const index = users.findIndex((u) => u.id === user.id);
-    if (index !== -1) {
-      users[index] = updatedUser;
-      saveStoredUsers(users);
-    }
-
-    const updatedSession: Session = {
-      ...session,
-      user: updatedUser,
-    };
-    saveActiveSession(updatedSession);
-
-    setUser(updatedUser);
-    setSession(updatedSession);
-    return { success: true };
-  };
-
-  const logout = () => {
-    clearActiveSession();
-    setUser(null);
-    setSession(null);
-    try {
-      signOut({ redirect: false });
-    } catch (e) {
-      // ignore
-    }
-  };
+  const user = useMemo(
+    () => (sbUser ? mapToAppUser(sbUser, profile) : null),
+    [sbUser, profile]
+  );
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        session,
-        isLoading,
-        isAuthenticated: !!user,
+        profile,
+        loading,
+        isLoading: loading,
+        isAuthenticated: !!sbUser,
         isOnboarded: !!user?.onboarded,
+        signIn,
+        signUp,
+        signInWithOAuth,
+        signOut,
         login,
         signup,
-        loginWithOAuth,
+        loginWithOAuth: signInWithOAuth,
         setUserGoal,
-        logout,
+        logout: signOut,
       }}
     >
       {children}
