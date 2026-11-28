@@ -145,15 +145,14 @@ const IN_IDE_PROJECTS: InIDEProject[] = [
   },
 ];
 
-const IN_IDE_LEADERBOARD = [
-  { rank: 1, name: 'Elena Rostova', title: 'Senior Backend Engineer', score: '6,420 XP', solved: 48, streak: '28 Days', badge: '🥇' },
-  { rank: 2, name: 'Kenji Sato', title: 'Full Stack Architect', score: '5,890 XP', solved: 42, streak: '21 Days', badge: '🥈' },
-  { rank: 3, name: 'Sarah Chen', title: 'Distributed Systems Dev', score: '5,310 XP', solved: 39, streak: '19 Days', badge: '🥉' },
-  { rank: 4, name: 'David Kim', title: 'DevOps & Cloud Engineer', score: '4,920 XP', solved: 35, streak: '15 Days', badge: '' },
-  { rank: 5, name: 'Priya Sharma', title: 'AI / ML Engineer', score: '4,680 XP', solved: 33, streak: '14 Days', badge: '' },
-  { rank: 6, name: 'Marcus Vance', title: 'Platform Engineer', score: '4,210 XP', solved: 30, streak: '12 Days', badge: '' },
-  { rank: 14, name: 'Alex Rivera (You)', title: 'Learner & Practicing Dev', score: '2,450 XP', solved: 24, streak: '12 Days', isUser: true, badge: '⭐' },
-];
+interface LeaderboardRow {
+  rank: number;
+  name: string;
+  track: string;
+  solved: number;
+  points: number;
+  isUser?: boolean;
+}
 
 interface IDEWorkspaceProps {
   initialChallengeId?: string;
@@ -386,7 +385,18 @@ export default function IDEWorkspace({
 
   // In-IDE Modals & Overlays (Challenges, Projects, Leaderboard, AI Assistant)
   const [ideActiveModal, setIdeActiveModal] = useState<'none' | 'challenges' | 'projects' | 'leaderboard'>('none');
+  const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardRow[]>([]);
   const [showAiAssistant, setShowAiAssistant] = useState(true);
+
+  useEffect(() => {
+    if (ideActiveModal !== 'leaderboard') return;
+    fetch('/api/leaderboard')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.entries) setLeaderboardEntries(data.entries);
+      })
+      .catch(() => {});
+  }, [ideActiveModal]);
   const [challengeSearch, setChallengeSearch] = useState('');
   const [challengeFilterLang, setChallengeFilterLang] = useState('all');
   const [projectSearch, setProjectSearch] = useState('');
@@ -502,6 +512,7 @@ export default function IDEWorkspace({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          challengeId: activeChallengeId,
           language: currentChallenge.language,
           code: activeFile.content,
           files: files.map((f) => ({ name: f.name, content: f.content })),
@@ -531,6 +542,7 @@ export default function IDEWorkspace({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          challengeId: activeChallengeId,
           language: currentChallenge.language,
           code: activeFile ? activeFile.content : '',
           files: files.map((f) => ({ name: f.name, content: f.content })),
@@ -765,18 +777,12 @@ export default function IDEWorkspace({
 
         {/* Right User Stats & Avatar */}
         <div className="flex items-center gap-3 text-xs">
-          {/* Streak */}
-          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#15112D] border border-[#E4E0EC] dark:border-[#26204E] text-[#353148] dark:text-slate-200 font-semibold shadow-2xs">
-            <Flame className="w-4 h-4 text-orange-500 fill-orange-500" />
-            <span>12 Days</span>
-          </div>
-
           {/* Token Balance */}
-          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#15112D] border border-[#E4E0EC] dark:border-[#26204E] text-[#353148] dark:text-slate-200 font-semibold shadow-2xs">
-            <span className="w-4 h-4 rounded bg-gradient-to-br from-[#7038F0] to-[#8C60F3] flex items-center justify-center text-[9px] font-bold text-white">
-              ❖
+          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white dark:bg-[#15112D] border border-[#E4E0EC] dark:border-[#26204E] text-[#353148] dark:text-slate-200 font-semibold shadow-2xs tabular-nums">
+            <span className="w-4 h-4 rounded bg-[#5B46F6] flex items-center justify-center text-[9px] font-bold text-white">
+              T
             </span>
-            <span>2,450</span>
+            <span>{(user?.tokenBalance ?? 0).toLocaleString()}</span>
           </div>
 
           {/* Notification Bell */}
@@ -1658,53 +1664,71 @@ export default function IDEWorkspace({
             </div>
 
             {/* Quick Stats Grid */}
-            <div className="grid grid-cols-3 gap-2.5 my-4 shrink-0">
-              <div className="p-3 rounded-2xl bg-[#F8F6FC] dark:bg-[#14102C] border border-[#E4E0EC] dark:border-[#241E4E] text-center">
-                <span className="text-[10px] font-bold text-[#8E8A9C] uppercase tracking-wider">Your Rank</span>
-                <p className="text-xl font-black text-[#7038F0] dark:text-[#A78BFA] mt-0.5">#14</p>
-              </div>
-              <div className="p-3 rounded-2xl bg-[#F8F6FC] dark:bg-[#14102C] border border-[#E4E0EC] dark:border-[#241E4E] text-center">
-                <span className="text-[10px] font-bold text-[#8E8A9C] uppercase tracking-wider">Your XP</span>
-                <p className="text-xl font-black text-amber-500 mt-0.5">2,450</p>
-              </div>
-              <div className="p-3 rounded-2xl bg-[#F8F6FC] dark:bg-[#14102C] border border-[#E4E0EC] dark:border-[#241E4E] text-center">
-                <span className="text-[10px] font-bold text-[#8E8A9C] uppercase tracking-wider">Streak</span>
-                <p className="text-xl font-black text-orange-500 mt-0.5 flex items-center justify-center gap-1">
-                  <Flame className="w-4 h-4 fill-orange-500 inline" />
-                  <span>12 Days</span>
-                </p>
-              </div>
-            </div>
+            {(() => {
+              const me = leaderboardEntries.find((e) => e.isUser);
+              return (
+                <div className="grid grid-cols-3 gap-2.5 my-4 shrink-0 tabular-nums">
+                  <div className="p-3 rounded-2xl bg-[#F8F6FC] dark:bg-[#14102C] border border-[#E4E0EC] dark:border-[#241E4E] text-center">
+                    <span className="text-[10px] font-bold text-[#8E8A9C] uppercase tracking-wider">Your Rank</span>
+                    <p className="text-xl font-black text-[#5B46F6] dark:text-[#9D8DF8] mt-0.5">
+                      {me ? `#${me.rank}` : '—'}
+                    </p>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[#F8F6FC] dark:bg-[#14102C] border border-[#E4E0EC] dark:border-[#241E4E] text-center">
+                    <span className="text-[10px] font-bold text-[#8E8A9C] uppercase tracking-wider">Points</span>
+                    <p className="text-xl font-black text-amber-500 mt-0.5">{me ? me.points : 0}</p>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-[#F8F6FC] dark:bg-[#14102C] border border-[#E4E0EC] dark:border-[#241E4E] text-center">
+                    <span className="text-[10px] font-bold text-[#8E8A9C] uppercase tracking-wider">Solved</span>
+                    <p className="text-xl font-black text-emerald-500 mt-0.5">{me ? me.solved : 0}</p>
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Leaderboard Table */}
             <div className="flex-1 overflow-y-auto space-y-2 pr-1">
-              {IN_IDE_LEADERBOARD.map((item) => (
-                <div
-                  key={item.rank}
-                  className={`p-3 rounded-2xl border flex items-center justify-between text-xs transition-colors ${
-                    item.isUser
-                      ? 'bg-[#7038F0]/10 dark:bg-[#8C60F3]/20 border-[#7038F0]/40 dark:border-[#8C60F3]/50 font-bold'
-                      : 'bg-[#FAF8FD] dark:bg-[#14102C] border-[#E4E0EC] dark:border-[#221C46] text-[#353148] dark:text-slate-200'
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <span className="w-6 text-center font-bold text-sm">
-                      {item.badge || `#${item.rank}`}
-                    </span>
-                    <div>
-                      <p className="font-bold leading-tight">{item.name}</p>
-                      <p className="text-[10px] text-[#8E8A9C] dark:text-slate-400 font-normal">{item.title}</p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-4 text-right">
-                    <div>
-                      <span className="font-mono font-bold text-amber-500 dark:text-amber-400">{item.score}</span>
-                      <p className="text-[10px] text-[#8E8A9C] dark:text-slate-400 font-normal">{item.solved} solved</p>
-                    </div>
-                  </div>
+              {leaderboardEntries.length === 0 ? (
+                <div className="p-8 text-center text-xs text-[#8E8A9C] dark:text-slate-400">
+                  No rankings recorded yet. Complete a challenge to appear on the live leaderboard.
                 </div>
-              ))}
+              ) : (
+                leaderboardEntries.map((item) => (
+                  <div
+                    key={item.rank}
+                    className={`p-3 rounded-2xl border flex items-center justify-between text-xs transition-colors ${
+                      item.isUser
+                        ? 'bg-[#5B46F6]/10 dark:bg-[#5B46F6]/20 border-[#5B46F6]/40 font-bold'
+                        : 'bg-[#FAF8FD] dark:bg-[#14102C] border-[#E4E0EC] dark:border-[#221C46] text-[#353148] dark:text-slate-200'
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="w-6 text-center font-mono font-bold text-sm">
+                        #{item.rank}
+                      </span>
+                      <div>
+                        <p className="font-bold leading-tight">
+                          {item.name} {item.isUser ? '(You)' : ''}
+                        </p>
+                        <p className="text-[10px] text-[#8E8A9C] dark:text-slate-400 font-normal capitalize">
+                          {item.track} track
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-4 text-right tabular-nums">
+                      <div>
+                        <span className="font-mono font-bold text-amber-500 dark:text-amber-400">
+                          {item.points} pts
+                        </span>
+                        <p className="text-[10px] text-[#8E8A9C] dark:text-slate-400 font-normal">
+                          {item.solved} solved
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         </div>

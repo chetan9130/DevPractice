@@ -3,31 +3,43 @@
 @tailwind utilities;
 
 :root {
-  --bg-canvas: #F8F6FC;
-  --text-main: #353148;
-  --text-muted: #8E8A9C;
-  --border-subtle: #E4E0EC;
-  --brand-purple: #7038F0;
-  --brand-purple-hover: #5E26E5;
-  --brand-purple-text: #6928ED;
+  --font-sans: 'Plus Jakarta Sans';
+  --font-mono: 'JetBrains Mono';
+  --bg-canvas: #FAF9F7;
+  --text-main: #0F172A;
+  --text-muted: #64748B;
+  --border-subtle: #E2E8F0;
+  --brand-accent: #5B46F6;
+  --brand-accent-hover: #4C38E0;
 }
 
 html.dark, body.dark, [data-theme="dark"] {
-  --bg-canvas: #0B0914;
+  --bg-canvas: #0C0D12;
   --text-main: #F8FAFC;
   --text-muted: #94A3B8;
   --border-subtle: rgba(255, 255, 255, 0.1);
-  --brand-purple: #8C60F3;
-  --brand-purple-hover: #7A4AEB;
-  --brand-purple-text: #A78BFA;
+  --brand-accent: #7C6BF7;
+  --brand-accent-hover: #6B58F5;
 }
 
 body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   overflow-x: hidden;
   background-color: var(--bg-canvas);
   color: var(--text-main);
   transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+code, pre, .font-mono {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+h1, h2, h3 {
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Custom subtle scrollbar */
@@ -37,7 +49,7 @@ body {
 }
 
 ::-webkit-scrollbar-track {
-  background: var(--bg-canvas);
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
@@ -46,55 +58,32 @@ body {
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--brand-purple);
+  background: var(--brand-accent);
 }
 
-/* Glassmorphism utility */
+/* Clean surface utilities */
 .glass-panel {
-  background: rgba(18, 16, 36, 0.7);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(255, 255, 255, 0.85);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+html.dark .glass-panel {
+  background: rgba(19, 21, 28, 0.85);
   border: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 .glass-panel-glow {
-  background: rgba(18, 16, 36, 0.85);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(140, 96, 243, 0.35);
-  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5), 0 0 20px -5px rgba(140, 96, 243, 0.25);
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(91, 70, 246, 0.35);
+  box-shadow: 0 8px 24px -8px rgba(91, 70, 246, 0.15);
 }
 
-/* Glowing text gradient */
-.text-gradient {
-  background: linear-gradient(135deg, #FFFFFF 0%, #E2E8F0 50%, #C084FC 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.text-gradient-purple {
-  background: linear-gradient(135deg, #C084FC 0%, #818CF8 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-/* High-tech Developer Grid & Dot Patterns */
-.bg-dev-grid {
-  background-size: 40px 40px;
-  background-image: 
-    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
-}
-
-.bg-dev-dots {
-  background-image: radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px);
-  background-size: 24px 24px;
-}
-
-/* Micro-animations */
-@keyframes subtleFloat {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-4px); }
+html.dark .glass-panel-glow {
+  background: rgba(19, 21, 28, 0.95);
+  border: 1px solid rgba(124, 107, 247, 0.4);
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.5);
 }
 
 @keyframes terminalBlink {
@@ -102,38 +91,6 @@ body {
   50% { opacity: 0; }
 }
 
-@keyframes pulseBorder {
-  0%, 100% { border-color: rgba(124, 58, 237, 0.2); }
-  50% { border-color: rgba(124, 58, 237, 0.6); }
-}
-
-.animate-subtle-float {
-  animation: subtleFloat 4s ease-in-out infinite;
-}
-
 .animate-cursor-blink {
   animation: terminalBlink 1s step-start infinite;
-}
-
-.animate-pulse-border {
-  animation: pulseBorder 3s ease-in-out infinite;
-}
-
-/* Starry Sky Animation */
-@keyframes slide-transparency {
-  0% {
-    opacity: 0.25;
-  }
-  50% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0.25;
-  }
-}
-
-.animate-opacity {
-  animation-name: slide-transparency;
-  animation-iteration-count: infinite;
-  animation-timing-function: ease-in-out;
 }

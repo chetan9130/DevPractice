@@ -131,7 +131,7 @@ export default function AIAssistantPanel({
     });
   };
 
-  const handleActionPrompt = (
+  const handleActionPrompt = async (
     actionType: 'explain' | 'find_bugs' | 'improve' | 'custom',
     customText?: string
   ) => {
@@ -154,20 +154,25 @@ export default function AIAssistantPanel({
     setInputQuery('');
     setIsGenerating(true);
 
-    setTimeout(() => {
-      let reply = '';
-      if (policyMode === 'strict') {
-        reply =
-          '[Strict Mode Active] Direct code solutions are hidden. Hint: Check what happens after `validateUser(email, password)` is called on line 15 — does the route ever send a response back to the client?';
-      } else if (actionType === 'explain') {
-        reply = `In \`${activeFile?.name || 'app.js'}\`, the POST \`/api/login\` endpoint validates that \`email\` and \`password\` exist, then calls \`validateUser()\`. However, it never sends an HTTP 200 or 401 response back.`;
-      } else if (actionType === 'find_bugs') {
-        reply =
-          'Bug detected on line 15: `validateUser(email, password)` is called, but its return value `user` is not checked. If `user` is null, return HTTP 401; otherwise return HTTP 200.';
-      } else {
-        reply =
-          'Check the Suggested Fix card below! Adding a null check for `!user` with a 401 status and returning 200 for valid users will resolve the bug and pass all 3 tests.';
-      }
+    try {
+      const response = await fetch('/api/ai/assist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: promptText,
+          policyMode,
+          actionType,
+          fileName: activeFile?.name,
+          language,
+          codeSnippet: activeFile?.content,
+          stderr: executionResult?.stderr,
+        }),
+      });
+
+      const data = await response.json();
+      const reply = response.ok
+        ? data.reply
+        : data.error || 'Unable to reach policy-controlled AI service.';
 
       setMessages((prev) => [
         ...prev,
@@ -178,8 +183,19 @@ export default function AIAssistantPanel({
           timestamp: 'Just now',
         },
       ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: 'msg-' + (Date.now() + 1),
+          sender: 'assistant',
+          content: 'Connection to AI policy service failed. Please try again.',
+          timestamp: 'Just now',
+        },
+      ]);
+    } finally {
       setIsGenerating(false);
-    }, 650);
+    }
   };
 
   if (isMinimized) {

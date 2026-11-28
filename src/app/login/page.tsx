@@ -21,6 +21,7 @@ function LoginForm() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   // If already logged in, redirect
@@ -53,18 +54,10 @@ function LoginForm() {
     }
   };
 
-  // ✅ SECURITY FIX [LOW-01]: Demo credentials loaded from env, not hardcoded in source
-  const fillDemoAccount = () => {
-    setEmail(process.env.NEXT_PUBLIC_DEMO_EMAIL || '');
-    setPassword(process.env.NEXT_PUBLIC_DEMO_PASSWORD || '');
-  };
-
   return (
     <div className="w-full max-w-md mx-auto">
       {/* Auth Card */}
-      <div className="rounded-3xl p-8 relative overflow-hidden bg-white/95 dark:bg-[#121026]/90 border border-[#E4E0EC] dark:border-white/10 shadow-xl dark:shadow-[0_10px_30px_-10px_rgba(0,0,0,0.5),0_0_20px_-5px_rgba(140,96,243,0.25)] backdrop-blur-md transition-colors duration-200">
-        {/* Subtle top ambient glow */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-1.5 bg-gradient-to-r from-[#7038F0] dark:from-[#8C60F3] to-[#6366F1] blur-xs" />
+      <div className="rounded-2xl p-8 relative overflow-hidden bg-white dark:bg-[#13151C] border border-slate-200 dark:border-white/10 shadow-sm transition-colors duration-200">
 
         {/* Card Header */}
         <div className="text-center mb-7">
@@ -83,26 +76,21 @@ function LoginForm() {
         {/* Divider */}
         <div className="relative my-6 flex items-center justify-center">
           <div className="w-full border-t border-[#E4E0EC] dark:border-white/10" />
-          <span className="bg-white dark:bg-[#121026] px-3 text-[11px] font-medium text-[#8E8A9C] dark:text-slate-400 uppercase tracking-wider absolute">
+          <span className="bg-white dark:bg-[#13151C] px-3 text-[11px] font-medium text-slate-500 dark:text-slate-400 uppercase tracking-wider absolute">
             Or sign in with email
           </span>
         </div>
 
-        {/* Quick Demo Fill Pill */}
-        <button
-          type="button"
-          onClick={fillDemoAccount}
-          className="w-full mb-4 py-2 px-3 rounded-xl bg-[#7038F0]/10 hover:bg-[#7038F0]/15 dark:bg-[#8C60F3]/15 dark:hover:bg-[#8C60F3]/25 border border-[#7038F0]/20 dark:border-[#8C60F3]/30 text-xs font-semibold text-[#7038F0] dark:text-[#A78BFA] flex items-center justify-center gap-1.5 transition-all group"
-        >
-          <Sparkles className="w-3.5 h-3.5 text-[#7038F0] dark:text-[#A78BFA] group-hover:scale-110 transition-transform" />
-          <span>Quick Fill: Demo Learner Account</span>
-        </button>
-
-        {/* Error Alert */}
+        {/* Error / Info Alerts */}
         {error && (
           <div className="mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-300 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
             <span>{error}</span>
+          </div>
+        )}
+        {info && (
+          <div className="mb-4 p-3 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs">
+            {info}
           </div>
         )}
 
@@ -132,8 +120,12 @@ function LoginForm() {
               <label className="text-xs font-semibold text-[#353148] dark:text-slate-200">Password</label>
               <button
                 type="button"
-                onClick={() => alert('Password reset link simulated! Please use the demo account or sign in directly.')}
-                className="text-[11px] text-[#7038F0] dark:text-[#A78BFA] hover:text-[#5E26E5] dark:hover:text-[#C4B5FD] font-semibold transition-colors"
+                onClick={() =>
+                  setInfo(
+                    'Password reset emails are disabled in local mode. Use the demo learner account or create a new account.'
+                  )
+                }
+                className="text-[11px] text-[#5B46F6] dark:text-[#9D8DF8] hover:underline font-medium transition-colors"
               >
                 Forgot password?
               </button>
@@ -208,10 +200,7 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 relative bg-[#F8F6FC] dark:bg-[#0B0914] transition-colors duration-200">
-      {/* Background radial gradient glow */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-[#8C60F3]/10 dark:bg-[#8C60F3]/15 rounded-full blur-[130px] pointer-events-none" />
-
+    <div className="min-h-[calc(100dvh-4rem)] flex items-center justify-center px-4 py-12 relative bg-[#FAF9F7] dark:bg-[#0C0D12] transition-colors duration-200">
       <Suspense
         fallback={
           <div className="flex items-center justify-center text-[#8E8A9C] text-sm">

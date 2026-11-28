@@ -32,7 +32,14 @@ yarn-debug.log*
 yarn-error.log*
 
 # local env files
+.env
+.env.*
+!.env.example
 .env*.local
+
+# cloudflare workers
+workers/**/node_modules/
+workers/**/.wrangler/
 
 # vercel
 .vercel

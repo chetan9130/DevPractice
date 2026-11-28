@@ -39,7 +39,7 @@ export default function BottomPanel({
 
   const testResults: TestResult[] = executionResult?.testResults || [];
   const totalTests = testCases.length || 3;
-  const problemCount = executionResult?.stderr ? 1 : 1;
+  const problemCount = executionResult?.stderr ? 1 : 0;
 
   return (
     <div
@@ -226,16 +226,15 @@ export default function BottomPanel({
         {/* 3. PROBLEMS VIEW */}
         {activeTab === 'problems' && (
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-medium">
-              <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0" />
-              <span>
-                [src/app.js: Line 15] Missing response handler after validateUser() — causes request timeout / 500 error.
-              </span>
-            </div>
-            {executionResult?.stderr && (
-              <div className="flex items-center gap-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-300 text-xs font-medium">
-                <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0" />
-                <span>{executionResult.stderr}</span>
+            {executionResult?.stderr ? (
+              <div className="flex items-start gap-2 p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-300 text-xs font-medium">
+                <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 flex-shrink-0 mt-0.5" />
+                <span className="whitespace-pre-wrap">{executionResult.stderr}</span>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
+                <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                <span>No runtime or syntax problems reported. Run code or tests to check diagnostics.</span>
               </div>
             )}
           </div>

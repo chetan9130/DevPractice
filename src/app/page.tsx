@@ -127,25 +127,25 @@ export default function LandingPage() {
       {/* SECTION 1: HERO & HOME (#home) */}
       {/* ========================================================================= */}
       <section id="home" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-16 pb-20 text-center relative z-10 scroll-mt-20">
-        {/* Release Pill Badge */}
-        <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#121026] border border-[#E4E0EC] dark:border-white/10 text-[#353148] dark:text-slate-200 text-xs font-semibold mb-6 shadow-xs animate-subtle-float">
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-          <span className="font-mono text-[11px] text-[#7038F0] dark:text-[#A78BFA] font-bold">v1.4 ENGINE</span>
-          <span className="text-[#CCCAD2] dark:text-slate-700">•</span>
-          <span className="text-[#8E8A9C] dark:text-slate-400">Docker Pinned Sandboxes • Token Policy Gate</span>
+        {/* Release Indicator */}
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-white dark:bg-[#13151C] border border-slate-200 dark:border-white/10 text-slate-700 dark:text-slate-300 text-xs font-medium mb-6">
+          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+          <span className="font-mono text-[11px] text-[#5B46F6] dark:text-[#9D8DF8] font-semibold">v1.4</span>
+          <span className="text-slate-300 dark:text-slate-700">/</span>
+          <span className="text-slate-500 dark:text-slate-400">Isolated sandboxes &amp; policy-gated AI</span>
         </div>
 
         {/* Hero Title */}
-        <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight text-[#353148] dark:text-white max-w-5xl mx-auto leading-[1.08] mb-6">
-          Become the Developer Who Can{' '}
-          <span className="text-[#7038F0] dark:text-[#A78BFA] bg-gradient-to-r from-[#7038F0] via-[#8C60F3] to-[#7038F0] dark:from-[#A78BFA] dark:via-[#8C60F3] dark:to-[#A78BFA] bg-clip-text text-transparent">
-            Solve Real Problems.
+        <h1 className="text-4xl sm:text-6xl lg:text-[4.25rem] font-extrabold tracking-tight text-slate-900 dark:text-white max-w-4xl mx-auto leading-[1.06] mb-6">
+          Debug real codebases,{' '}
+          <span className="text-[#5B46F6] dark:text-[#9D8DF8]">
+            not toy snippets.
           </span>
         </h1>
 
         {/* Hero Supporting Text */}
-        <p className="text-base sm:text-lg text-[#8E8A9C] dark:text-slate-400 max-w-3xl mx-auto leading-relaxed mb-9 font-normal">
-          Debug real software projects, implement features, use AI responsibly and prove your engineering skills through practical assessments.
+        <p className="text-base sm:text-lg text-slate-600 dark:text-slate-400 max-w-2xl mx-auto leading-relaxed mb-9 font-normal">
+          Work inside multi-file repositories, diagnose production failures, and prove your engineering judgment with policy-controlled AI.
         </p>
 
         {/* Hero CTAs */}
@@ -871,10 +871,7 @@ export default function LandingPage() {
       {/* ========================================================================= */}
       {/* SECTION 4: PLACEMENT TRACKS (#placement-tracks) */}
       {/* ========================================================================= */}
-      {/* ========================================================================= */}
-      {/* SECTION 4: PLACEMENT TRACKS (#placement-tracks) */}
-      {/* ========================================================================= */}
-      <section id="placement-tracks" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 border-t border-[#E4E0EC] dark:border-white/10 scroll-mt-20">
+      <section id="placement-tracks" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-20 border-t border-slate-200 dark:border-white/10 scroll-mt-20">
         <div className="text-center max-w-3xl mx-auto mb-14">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white dark:bg-[#121026] border border-[#E4E0EC] dark:border-white/10 text-[#353148] dark:text-slate-200 text-xs font-semibold mb-3 shadow-xs">
             <Target className="w-3.5 h-3.5 text-[#7038F0] dark:text-[#8C60F3]" />

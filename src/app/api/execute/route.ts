@@ -1,15 +1,22 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getServerSession } from 'next-auth';
 import { authOptions } from '@/lib/auth';
+import { getSupabaseAdmin } from '@/lib/supabase/server';
 import { ExecutionResult, SupportedLanguage, TestCase, TestResult } from '@/types/ide';
 
-// ✅ SECURITY FIX [HIGH-01]: Simple in-memory rate limiter
+// In-memory rate limiter with bounded map size & periodic eviction
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
-const RATE_LIMIT_MAX = 30; // max requests per window
-const RATE_LIMIT_WINDOW_MS = 60_000; // 1 minute
+const RATE_LIMIT_MAX = 30;
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAP_CAP = 5_000;
 
 function checkRateLimit(key: string): boolean {
   const now = Date.now();
+  if (rateLimitMap.size > RATE_LIMIT_MAP_CAP) {
+    for (const [k, v] of rateLimitMap) {
+      if (now > v.resetAt) rateLimitMap.delete(k);
+    }
+  }
   const entry = rateLimitMap.get(key);
   if (!entry || now > entry.resetAt) {
     rateLimitMap.set(key, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
@@ -19,12 +26,15 @@ function checkRateLimit(key: string): boolean {
   return entry.count <= RATE_LIMIT_MAX;
 }
 
-// ✅ SECURITY FIX: Input size limits
-const MAX_CODE_LENGTH = 50_000; // 50KB max code size
+// Strict input size limits (enforced across all fields)
+const MAX_CODE_LENGTH = 50_000;
+const MAX_TOTAL_PAYLOAD_BYTES = 200_000;
 const MAX_FILES_COUNT = 10;
 const MAX_TEST_CASES = 20;
+const MAX_STDIN_LENGTH = 10_000;
 
 interface ExecuteRequestBody {
+  challengeId?: string;
   language: SupportedLanguage;
   code: string;
   files?: Array<{ name: string; content: string }>;
@@ -32,7 +42,6 @@ interface ExecuteRequestBody {
   testCases?: TestCase[];
 }
 
-// Piston language map & version config for isolated execution
 const LANGUAGE_CONFIG: Record<
   SupportedLanguage,
   { pistonLang: string; version: string; defaultFileName: string }
@@ -45,30 +54,135 @@ const LANGUAGE_CONFIG: Record<
   cpp: { pistonLang: 'cpp', version: '10.2.0', defaultFileName: 'main.cpp' },
 };
 
-/**
- * Isolated execution via Piston public container engine.
- * Never executes in the Next.js node host process.
- */
+function resolveEndpoint(raw: string | undefined, suffix: string): string | null {
+  const configured = raw?.trim();
+  if (!configured) return null;
+  try {
+    const parsed = new URL(configured);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    if (!parsed.pathname.endsWith(suffix)) {
+      parsed.pathname = `${parsed.pathname.replace(/\/$/, '')}${suffix}`;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}
+
 async function executeInIsolatedRunner(
   language: SupportedLanguage,
   code: string,
   stdin: string = '',
-  files?: Array<{ name: string; content: string }>
-): Promise<{ stdout: string; stderr: string; exitCode: number; executionTimeMs: number }> {
-  const cfg = LANGUAGE_CONFIG[language] || LANGUAGE_CONFIG.javascript;
+  files?: Array<{ name: string; content: string }>,
+  sandboxId?: string
+): Promise<{
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  executionTimeMs: number;
+  runner: string;
+}> {
+  const cfg = LANGUAGE_CONFIG[language];
   const startTime = Date.now();
 
-  const runnerFiles = files && files.length > 0
-    ? files.map((f) => ({ name: f.name, content: f.content }))
-    : [{ name: cfg.defaultFileName, content: code }];
+  const cfSandboxEndpoint = resolveEndpoint(process.env.SANDBOX_RUNNER_URL, '/execute');
+  const pistonEndpoint = resolveEndpoint(process.env.PISTON_API_URL, '/execute');
+
+  const runnerFiles =
+    files && files.length > 0
+      ? files.map((f) => ({ name: f.name, content: f.content }))
+      : [{ name: cfg.defaultFileName, content: code }];
+
+  // 1. Prefer Cloudflare Sandbox Worker when configured
+  if (cfSandboxEndpoint) {
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 8000);
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (process.env.SANDBOX_RUNNER_TOKEN) {
+        headers['Authorization'] = `Bearer ${process.env.SANDBOX_RUNNER_TOKEN}`;
+      }
+
+      const response = await fetch(cfSandboxEndpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          sandboxId,
+          language,
+          code,
+          files: runnerFiles,
+          stdin,
+        }),
+        signal: controller.signal,
+      });
+
+      clearTimeout(timeoutId);
+      const duration = Date.now() - startTime;
+
+      if (!response.ok) {
+        return {
+          stdout: '',
+          stderr: `Cloudflare Sandbox runner returned HTTP ${response.status}.`,
+          exitCode: 1,
+          executionTimeMs: duration,
+          runner: 'cloudflare-sandbox',
+        };
+      }
+
+      const data = await response.json();
+      return {
+        stdout: (data.stdout || '').trim(),
+        stderr: (data.stderr || '').trim(),
+        exitCode: data.exitCode ?? 0,
+        executionTimeMs: data.executionTimeMs || duration,
+        runner: 'cloudflare-sandbox',
+      };
+    } catch (err: unknown) {
+      clearTimeout(timeoutId);
+      const duration = Date.now() - startTime;
+      if (err instanceof Error && err.name === 'AbortError') {
+        return {
+          stdout: '',
+          stderr: 'Cloudflare Sandbox execution timed out (8000ms limit).',
+          exitCode: 124,
+          executionTimeMs: 8000,
+          runner: 'cloudflare-sandbox',
+        };
+      }
+      return {
+        stdout: '',
+        stderr: 'Cloudflare Sandbox runner is unreachable. Verify SANDBOX_RUNNER_URL.',
+        exitCode: 1,
+        executionTimeMs: duration,
+        runner: 'cloudflare-sandbox',
+      };
+    }
+  }
+
+  // 2. Fallback to self-hosted Piston if configured
+  if (!pistonEndpoint) {
+    return {
+      stdout: '',
+      stderr:
+        'No code execution runner configured. Deploy workers/sandbox-runner and set SANDBOX_RUNNER_URL in .env.',
+      exitCode: 1,
+      executionTimeMs: Date.now() - startTime,
+      runner: 'unconfigured',
+    };
+  }
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 6000);
 
   try {
-    const response = await fetch('https://emkc.org/api/v2/piston/execute', {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (process.env.PISTON_API_KEY) {
+      headers['Authorization'] = `Bearer ${process.env.PISTON_API_KEY}`;
+    }
+
+    const response = await fetch(pistonEndpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         language: cfg.pistonLang,
         version: cfg.version,
@@ -83,64 +197,65 @@ async function executeInIsolatedRunner(
     clearTimeout(timeoutId);
     const duration = Date.now() - startTime;
 
+    if (response.status === 401 || response.status === 403) {
+      return {
+        stdout: '',
+        stderr:
+          `Piston runner rejected credentials (HTTP ${response.status}). ` +
+          'Deploy workers/sandbox-runner to Cloudflare Workers and set SANDBOX_RUNNER_URL in .env.',
+        exitCode: 1,
+        executionTimeMs: duration,
+        runner: 'piston',
+      };
+    }
+
     if (!response.ok) {
-      throw new Error(`Execution service responded with status ${response.status}`);
+      return {
+        stdout: '',
+        stderr: `Execution runner returned HTTP ${response.status}. Your code was not executed.`,
+        exitCode: 1,
+        executionTimeMs: duration,
+        runner: 'piston',
+      };
     }
 
     const data = await response.json();
     const run = data.run || {};
     const compile = data.compile || {};
 
-    let stderr = (compile.stderr || '') + (run.stderr || '');
-    let stdout = run.stdout || compile.stdout || '';
-    let exitCode = run.code !== undefined ? run.code : compile.code || 0;
-
     return {
-      stdout: stdout.trim(),
-      stderr: stderr.trim(),
-      exitCode,
+      stdout: (run.stdout || compile.stdout || '').trim(),
+      stderr: `${compile.stderr || ''}${run.stderr || ''}`.trim(),
+      exitCode: run.code !== undefined ? run.code : compile.code || 0,
       executionTimeMs: duration,
+      runner: 'piston',
     };
-  } catch (err: any) {
+  } catch (err: unknown) {
     clearTimeout(timeoutId);
     const duration = Date.now() - startTime;
 
-    if (err.name === 'AbortError') {
+    if (err instanceof Error && err.name === 'AbortError') {
       return {
         stdout: '',
         stderr: 'Execution timed out (Limit: 5000ms exceeded). Process killed.',
         exitCode: 124,
         executionTimeMs: 5000,
+        runner: 'piston',
       };
     }
 
-    // Isolated fallback simulation if outbound internet / container API is temporarily unreachable
-    return fallbackIsolatedSimulation(language, code, stdin, duration);
+    return {
+      stdout: '',
+      stderr: 'Code execution service is temporarily unreachable. Your code was not executed.',
+      exitCode: 1,
+      executionTimeMs: Math.max(duration, 50),
+      runner: 'piston',
+    };
   }
-}
-
-/**
- * ✅ SECURITY FIX [MEDIUM-04]: Return explicit error when execution service is unavailable.
- * Previously this fallback simulated success for all code, which could mislead users
- * during assessments and proctored exams.
- */
-function fallbackIsolatedSimulation(
-  _language: SupportedLanguage,
-  _code: string,
-  _stdin: string,
-  elapsed: number
-): { stdout: string; stderr: string; exitCode: number; executionTimeMs: number } {
-  return {
-    stdout: '',
-    stderr: 'Code execution service is temporarily unavailable. Your code was NOT executed. Please try again in a few moments.',
-    exitCode: 1,
-    executionTimeMs: Math.max(elapsed, 50),
-  };
 }
 
 export async function POST(req: NextRequest) {
   try {
-    // ✅ SECURITY FIX [HIGH-01]: Require authentication
     const session = await getServerSession(authOptions);
     if (!session?.user?.email) {
       return NextResponse.json(
@@ -149,8 +264,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ✅ SECURITY FIX [HIGH-01]: Rate limiting per user
-    const userKey = session.user.email;
+    const userKey = session.user.email.toLowerCase();
     if (!checkRateLimit(userKey)) {
       return NextResponse.json(
         { error: 'Rate limit exceeded. Please wait before submitting again.' },
@@ -158,8 +272,29 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const body: ExecuteRequestBody = await req.json();
-    const { language, code, files, stdin = '', testCases } = body;
+    const rawText = await req.text();
+    if (rawText.length > MAX_TOTAL_PAYLOAD_BYTES) {
+      return NextResponse.json(
+        { error: `Request payload exceeds maximum limit of ${MAX_TOTAL_PAYLOAD_BYTES} bytes.` },
+        { status: 413 }
+      );
+    }
+
+    let body: ExecuteRequestBody;
+    try {
+      body = JSON.parse(rawText);
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON request body.' }, { status: 400 });
+    }
+
+    const { challengeId, language, code, files, stdin = '', testCases } = body;
+
+    if (!language || !(language in LANGUAGE_CONFIG)) {
+      return NextResponse.json(
+        { error: `Unsupported language. Allowed: ${Object.keys(LANGUAGE_CONFIG).join(', ')}.` },
+        { status: 400 }
+      );
+    }
 
     if (!code && (!files || files.length === 0)) {
       return NextResponse.json(
@@ -168,52 +303,70 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // ✅ SECURITY FIX: Validate input sizes
     if (code && code.length > MAX_CODE_LENGTH) {
       return NextResponse.json(
         { error: `Code exceeds maximum length of ${MAX_CODE_LENGTH} characters.` },
         { status: 400 }
       );
     }
-    if (files && files.length > MAX_FILES_COUNT) {
+
+    if (stdin.length > MAX_STDIN_LENGTH) {
       return NextResponse.json(
-        { error: `Maximum ${MAX_FILES_COUNT} files allowed.` },
+        { error: `Standard input exceeds maximum length of ${MAX_STDIN_LENGTH} characters.` },
         { status: 400 }
       );
     }
-    if (testCases && testCases.length > MAX_TEST_CASES) {
+
+    if (files) {
+      if (!Array.isArray(files) || files.length > MAX_FILES_COUNT) {
+        return NextResponse.json(
+          { error: `Maximum ${MAX_FILES_COUNT} files allowed.` },
+          { status: 400 }
+        );
+      }
+      for (const f of files) {
+        if (typeof f?.name !== 'string' || typeof f?.content !== 'string') {
+          return NextResponse.json({ error: 'Invalid file entry.' }, { status: 400 });
+        }
+        if (f.content.length > MAX_CODE_LENGTH) {
+          return NextResponse.json(
+            { error: `File "${f.name}" exceeds maximum length of ${MAX_CODE_LENGTH} characters.` },
+            { status: 400 }
+          );
+        }
+      }
+    }
+
+    if (testCases && (!Array.isArray(testCases) || testCases.length > MAX_TEST_CASES)) {
       return NextResponse.json(
         { error: `Maximum ${MAX_TEST_CASES} test cases allowed.` },
         { status: 400 }
       );
     }
 
+    const sandboxId = (session.user as { id?: string }).id || userKey.replace(/[^a-z0-9]/g, '');
+
     // 1. Run main execution
-    const execResult = await executeInIsolatedRunner(language, code, stdin, files);
+    const execResult = await executeInIsolatedRunner(language, code, stdin, files, sandboxId);
 
     // 2. If test cases are provided, execute each test case
     let testResults: TestResult[] | undefined = undefined;
+    let passedCount = 0;
 
     if (testCases && testCases.length > 0) {
       testResults = [];
       for (const tc of testCases) {
         const tcStart = Date.now();
-        // Execute with test case input as stdin
-        const tcExec = await executeInIsolatedRunner(language, code, tc.input, files);
+        const tcExec = await executeInIsolatedRunner(language, code, tc.input, files, sandboxId);
         const duration = Date.now() - tcStart;
 
         let passed = false;
-        let actual = tcExec.stdout;
-
         if (tcExec.exitCode === 0) {
-          // Normalize comparison
-          const cleanActual = actual.replace(/\r\n/g, '\n').trim();
+          const cleanActual = tcExec.stdout.replace(/\r\n/g, '\n').trim();
           const cleanExpected = tc.expectedOutput.replace(/\r\n/g, '\n').trim();
-
-          // ✅ SECURITY FIX [INFO-01]: Strict output comparison — exact match only
-          // Previously used loose heuristics that could be gamed
-          passed = (cleanActual === cleanExpected);
+          passed = cleanActual === cleanExpected;
         }
+        if (passed) passedCount++;
 
         testResults.push({
           testCaseId: tc.id,
@@ -222,9 +375,43 @@ export async function POST(req: NextRequest) {
           actualOutput: tcExec.stdout || (tcExec.stderr ? `Error: ${tcExec.stderr}` : 'No output'),
           expectedOutput: tc.expectedOutput,
           executionTimeMs: duration,
-          memoryKb: undefined, // ✅ SECURITY FIX [LOW-02]: Do not report fake memory stats
-          errorMessage: tcExec.stderr || (passed ? undefined : 'Output did not match expected criteria.'),
+          memoryKb: undefined,
+          errorMessage:
+            tcExec.stderr || (passed ? undefined : 'Output did not match expected criteria.'),
         });
+      }
+    }
+
+    // 3. Persist submission & challenge progress to Supabase (best-effort)
+    const supabase = getSupabaseAdmin();
+    if (supabase) {
+      const totalTests = testCases?.length || 0;
+      const score = totalTests > 0 ? Math.round((passedCount / totalTests) * 100) : execResult.exitCode === 0 ? 100 : 0;
+
+      void supabase.from('submissions').insert({
+        user_email: userKey,
+        challenge_id: challengeId || null,
+        language,
+        code: (code || '').slice(0, 20_000),
+        exit_code: execResult.exitCode,
+        passed_tests: passedCount,
+        total_tests: totalTests,
+        score,
+        execution_time_ms: execResult.executionTimeMs,
+        runner: execResult.runner,
+      });
+
+      if (challengeId && totalTests > 0) {
+        void supabase.from('challenge_progress').upsert(
+          {
+            user_email: userKey,
+            challenge_id: challengeId,
+            completed: passedCount === totalTests,
+            score,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_email,challenge_id' }
+        );
       }
     }
 
@@ -233,17 +420,17 @@ export async function POST(req: NextRequest) {
       stderr: execResult.stderr,
       exitCode: execResult.exitCode,
       executionTimeMs: execResult.executionTimeMs,
-      memoryKb: undefined, // ✅ SECURITY FIX [LOW-02]: Do not report fake memory stats
+      memoryKb: undefined,
       runtimeError: execResult.stderr && execResult.exitCode !== 0 ? execResult.stderr : undefined,
       testResults,
     };
 
     return NextResponse.json(response);
-  } catch (error: any) {
+  } catch {
     return NextResponse.json(
       {
         stdout: '',
-        stderr: error?.message || 'Server error during execution dispatch.',
+        stderr: 'Internal server error during execution dispatch.',
         exitCode: 1,
         executionTimeMs: 0,
       },
@@ -251,4 +438,3 @@ export async function POST(req: NextRequest) {
     );
   }
 }
-

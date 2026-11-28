@@ -64,9 +64,7 @@ function SignupForm() {
   return (
     <div className="w-full max-w-md mx-auto">
       {/* Auth Card */}
-      <div className="rounded-3xl p-8 relative overflow-hidden bg-white/95 dark:bg-[#121026]/90 border border-[#E4E0EC] dark:border-white/10 shadow-xl dark:shadow-[0_10px_30px_-10px_rgba(0,0,0,0.5),0_0_20px_-5px_rgba(140,96,243,0.25)] backdrop-blur-md transition-colors duration-200">
-        {/* Subtle top ambient glow */}
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-48 h-1.5 bg-gradient-to-r from-[#7038F0] dark:from-[#8C60F3] to-[#6366F1] blur-xs" />
+      <div className="rounded-2xl p-8 relative overflow-hidden bg-white dark:bg-[#13151C] border border-slate-200 dark:border-white/10 shadow-sm transition-colors duration-200">
 
         {/* Card Header */}
         <div className="text-center mb-7">
@@ -213,9 +211,7 @@ function SignupForm() {
 
 export default function SignupPage() {
   return (
-    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 relative bg-[#F8F6FC] dark:bg-[#0B0914] transition-colors duration-200">
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-[#8C60F3]/10 dark:bg-[#8C60F3]/15 rounded-full blur-[130px] pointer-events-none" />
-
+    <div className="min-h-[calc(100dvh-4rem)] flex items-center justify-center px-4 py-12 relative bg-[#FAF9F7] dark:bg-[#0C0D12] transition-colors duration-200">
       <Suspense
         fallback={
           <div className="flex items-center justify-center text-[#8E8A9C] text-sm">

@@ -36,24 +36,17 @@ export default function Navbar() {
   };
 
   return (
-    <nav className="sticky top-0 z-50 w-full border-b border-[#E4E0EC] dark:border-white/10 bg-[#F8F6FC]/90 dark:bg-[#0B0914]/80 backdrop-blur-md transition-colors duration-200">
+    <nav className="sticky top-0 z-50 w-full border-b border-slate-200 dark:border-white/10 bg-[#FAF9F7]/90 dark:bg-[#0C0D12]/85 backdrop-blur-md transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
         {/* Brand Logo */}
         <div className="flex items-center gap-6">
           <Link href="/" className="flex items-center gap-2.5 group">
-            <div className="w-9 h-9 rounded-xl bg-[#7038F0] dark:bg-[#8C60F3] p-0.5 flex items-center justify-center shadow-xs group-hover:scale-105 transition-transform">
-              <div className="w-full h-full bg-[#353148] dark:bg-[#121026] rounded-[10px] flex items-center justify-center">
-                <Code2 className="w-5 h-5 text-white" />
-              </div>
+            <div className="w-8 h-8 rounded-lg bg-[#5B46F6] flex items-center justify-center transition-transform group-hover:scale-[1.03]">
+              <Code2 className="w-4 h-4 text-white" />
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xl font-bold tracking-tight text-[#353148] dark:text-white">
-                DevPractice
-              </span>
-              <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-[#7038F0]/10 dark:bg-[#8C60F3]/15 text-[#7038F0] dark:text-[#A78BFA] border border-[#7038F0]/20 dark:border-[#8C60F3]/30">
-                MVP
-              </span>
-            </div>
+            <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-white">
+              DevPractice
+            </span>
           </Link>
 
           {/* Desktop Navigation */}

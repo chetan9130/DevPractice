@@ -1,17 +1,16 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { useSession, signOut } from 'next-auth/react';
-import { User, Session, AuthContextType, GoalType, ExperienceLevel, PreferredLanguage } from '@/types/auth';
+import { useSession, signIn, signOut } from 'next-auth/react';
 import {
-  getActiveSession,
-  saveActiveSession,
-  clearActiveSession,
-  getStoredUsers,
-  saveStoredUsers,
-  generateToken,
-  initMockDb,
-} from '@/lib/session';
+  User,
+  Session,
+  AuthContextType,
+  GoalType,
+  ExperienceLevel,
+  PreferredLanguage,
+} from '@/types/auth';
+import { saveActiveSession, clearActiveSession, generateToken } from '@/lib/session';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
@@ -20,94 +19,111 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
-  // Sync NextAuth session if available
   const { data: nextAuthSession, status: nextAuthStatus } = useSession();
 
-  // Load local session from storage on mount
+  // Hydrate authenticated user directly from Supabase via /api/user/profile
   useEffect(() => {
-    initMockDb();
-    const currentSession = getActiveSession();
-    if (currentSession) {
-      setUser(currentSession.user);
-      setSession(currentSession);
-    }
-    setIsLoading(false);
-  }, []);
+    let cancelled = false;
 
-  // Sync NextAuth login into DevPractice session state
-  useEffect(() => {
+    if (nextAuthStatus === 'loading') {
+      return;
+    }
+
     if (nextAuthStatus === 'authenticated' && nextAuthSession?.user?.email) {
       const email = nextAuthSession.user.email.toLowerCase();
-      const users = getStoredUsers();
-      let existingUser = users.find((u) => u.email.toLowerCase() === email);
 
-      if (!existingUser) {
-        const providerName = (nextAuthSession.user as any).provider || 'oauth';
-        existingUser = {
-          id: (nextAuthSession.user as any).id || `usr_${Date.now()}`,
-          name: nextAuthSession.user.name || email.split('@')[0],
-          email,
-          avatar: nextAuthSession.user.image || undefined,
-          role: 'learner',
-          provider: providerName,
-          onboarded: false, // first-time oauth users choose goal
-          createdAt: new Date().toISOString(),
-          tokenBalance: 15000,
-        };
-        users.push(existingUser);
-        saveStoredUsers(users);
-      }
+      fetch('/api/user/profile')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (cancelled) return;
+          const p = data?.profile;
+          const hydratedUser: User = {
+            id: p?.id || (nextAuthSession.user as { id?: string }).id || `usr_${Date.now()}`,
+            name: p?.name || nextAuthSession.user?.name || email.split('@')[0],
+            email,
+            avatar: p?.avatar_url || nextAuthSession.user?.image || undefined,
+            role: p?.role || 'learner',
+            provider: p?.provider || 'email',
+            onboarded: Boolean(p?.onboarded),
+            goal: p?.goal || undefined,
+            experienceLevel: p?.experience_level || undefined,
+            preferredLanguage: p?.preferred_language || undefined,
+            createdAt: p?.created_at || new Date().toISOString(),
+            tokenBalance: typeof p?.token_balance === 'number' ? p.token_balance : 15000,
+          };
 
-      const active: Session = {
-        token: generateToken(existingUser.id),
-        user: existingUser,
-        expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
-      };
+          const active: Session = {
+            token: generateToken(hydratedUser.id),
+            user: hydratedUser,
+            expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+          };
 
-      saveActiveSession(active);
-      setUser(existingUser);
-      setSession(active);
+          saveActiveSession(active);
+          setUser(hydratedUser);
+          setSession(active);
+          setIsLoading(false);
+        })
+        .catch(() => {
+          if (cancelled) return;
+          const fallbackUser: User = {
+            id: (nextAuthSession.user as { id?: string }).id || `usr_${Date.now()}`,
+            name: nextAuthSession.user?.name || email.split('@')[0],
+            email,
+            avatar: nextAuthSession.user?.image || undefined,
+            role: 'learner',
+            provider: 'email',
+            onboarded: false,
+            createdAt: new Date().toISOString(),
+            tokenBalance: 15000,
+          };
+          const active: Session = {
+            token: generateToken(fallbackUser.id),
+            user: fallbackUser,
+            expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
+          };
+          saveActiveSession(active);
+          setUser(fallbackUser);
+          setSession(active);
+          setIsLoading(false);
+        });
+    } else {
+      clearActiveSession();
+      setUser(null);
+      setSession(null);
+      setIsLoading(false);
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [nextAuthSession, nextAuthStatus]);
 
-  const login = async (email: string, password?: string): Promise<{ success: boolean; error?: string }> => {
+  const login = async (
+    email: string,
+    password?: string
+  ): Promise<{ success: boolean; error?: string }> => {
     setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 600));
-
     const cleanEmail = email.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setIsLoading(false);
       return { success: false, error: 'Please enter a valid email address.' };
     }
 
-    const users = getStoredUsers();
-    let existingUser = users.find((u) => u.email.toLowerCase() === cleanEmail);
+    const result = await signIn('credentials', {
+      redirect: false,
+      email: cleanEmail,
+      password: password || '',
+      mode: 'login',
+    });
 
-    if (!existingUser) {
-      const newUser: User = {
-        id: `usr_${Date.now()}`,
-        name: cleanEmail.split('@')[0],
-        email: cleanEmail,
-        role: 'learner',
-        provider: 'email',
-        onboarded: false,
-        createdAt: new Date().toISOString(),
-        tokenBalance: 10000,
+    if (!result || result.error) {
+      setIsLoading(false);
+      return {
+        success: false,
+        error: result?.error || 'Invalid email or password.',
       };
-      users.push(newUser);
-      saveStoredUsers(users);
-      existingUser = newUser;
     }
 
-    const newSession: Session = {
-      token: generateToken(existingUser.id),
-      user: existingUser,
-      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
-    };
-
-    saveActiveSession(newSession);
-    setUser(existingUser);
-    setSession(newSession);
     setIsLoading(false);
     return { success: true };
   };
@@ -118,7 +134,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     password?: string
   ): Promise<{ success: boolean; error?: string }> => {
     setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 600));
 
     const cleanName = name.trim();
     const cleanEmail = email.trim().toLowerCase();
@@ -131,37 +146,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setIsLoading(false);
       return { success: false, error: 'Please provide a valid email address.' };
     }
-
-    const users = getStoredUsers();
-    const existing = users.find((u) => u.email.toLowerCase() === cleanEmail);
-    if (existing) {
+    if (!password || password.length < 6) {
       setIsLoading(false);
-      return { success: false, error: 'An account with this email already exists. Please log in.' };
+      return { success: false, error: 'Password must be at least 6 characters long.' };
     }
 
-    const newUser: User = {
-      id: `usr_${Date.now()}`,
+    const result = await signIn('credentials', {
+      redirect: false,
       name: cleanName,
       email: cleanEmail,
-      role: 'learner',
-      provider: 'email',
-      onboarded: false,
-      createdAt: new Date().toISOString(),
-      tokenBalance: 12000,
-    };
+      password,
+      mode: 'signup',
+    });
 
-    users.push(newUser);
-    saveStoredUsers(users);
+    if (!result || result.error) {
+      setIsLoading(false);
+      return {
+        success: false,
+        error: result?.error || 'Could not create account.',
+      };
+    }
 
-    const newSession: Session = {
-      token: generateToken(newUser.id),
-      user: newUser,
-      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
-    };
-
-    saveActiveSession(newSession);
-    setUser(newUser);
-    setSession(newSession);
     setIsLoading(false);
     return { success: true };
   };
@@ -169,52 +174,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithOAuth = async (
     provider: 'google' | 'github' | 'microsoft'
   ): Promise<{ success: boolean; error?: string }> => {
-    setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 800));
-
-    let mockEmail = 'dev.learner@gmail.com';
-    let mockName = 'Dev Learner';
-    let mockAvatar = 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80';
-
-    if (provider === 'github') {
-      mockEmail = 'codehero@github.com';
-      mockName = 'OctoCoder';
-      mockAvatar = 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=150&auto=format&fit=crop&q=80';
-    } else if (provider === 'microsoft') {
-      mockEmail = 'student@university.onmicrosoft.com';
-      mockName = 'Campus Developer';
-      mockAvatar = 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=150&auto=format&fit=crop&q=80';
-    }
-
-    const users = getStoredUsers();
-    let existingUser = users.find((u) => u.email.toLowerCase() === mockEmail.toLowerCase());
-
-    if (!existingUser) {
-      existingUser = {
-        id: `usr_${provider}_${Date.now()}`,
-        name: mockName,
-        email: mockEmail,
-        avatar: mockAvatar,
-        role: 'learner',
-        provider,
-        onboarded: false,
-        createdAt: new Date().toISOString(),
-        tokenBalance: 15000,
-      };
-      users.push(existingUser);
-      saveStoredUsers(users);
-    }
-
-    const newSession: Session = {
-      token: generateToken(existingUser.id),
-      user: existingUser,
-      expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000,
-    };
-
-    saveActiveSession(newSession);
-    setUser(existingUser);
-    setSession(newSession);
-    setIsLoading(false);
+    const nextAuthProvider = provider === 'microsoft' ? 'azure-ad' : provider;
+    await signIn(nextAuthProvider, { callbackUrl: '/dashboard' });
     return { success: true };
   };
 
@@ -227,6 +188,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return { success: false, error: 'User is not authenticated.' };
     }
 
+    const res = await fetch('/api/user/profile', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        goal,
+        experienceLevel,
+        preferredLanguage,
+        onboarded: true,
+      }),
+    });
+
+    if (!res.ok) {
+      return { success: false, error: 'Failed to save your preferences to the database.' };
+    }
+
     const updatedUser: User = {
       ...user,
       goal,
@@ -235,19 +211,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       onboarded: true,
     };
 
-    const users = getStoredUsers();
-    const index = users.findIndex((u) => u.id === user.id);
-    if (index !== -1) {
-      users[index] = updatedUser;
-      saveStoredUsers(users);
-    }
-
     const updatedSession: Session = {
       ...session,
       user: updatedUser,
     };
     saveActiveSession(updatedSession);
-
     setUser(updatedUser);
     setSession(updatedSession);
     return { success: true };
@@ -259,7 +227,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSession(null);
     try {
       signOut({ redirect: false });
-    } catch (e) {
+    } catch {
       // ignore
     }
   };
