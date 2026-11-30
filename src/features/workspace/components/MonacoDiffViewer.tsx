@@ -1,10 +1,12 @@
 'use client';
 
 import React, { useState } from 'react';
-import { DiffEditor } from '@monaco-editor/react';
+import { DiffEditor, loader } from '@monaco-editor/react';
 import { EditorSettings, SupportedLanguage } from '@/types/ide';
 import { useTheme } from '@/context/ThemeContext';
 import { Check, X, SplitSquareVertical, Columns2, Sparkles, Loader2 } from 'lucide-react';
+
+loader.config({ paths: { vs: '/vs' } });
 
 interface MonacoDiffViewerProps {
   originalCode: string;

@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "postinstall": "node -e \"const fs=require('fs'); if(fs.existsSync('node_modules/monaco-editor/min/vs')) fs.cpSync('node_modules/monaco-editor/min/vs','public/vs',{recursive:true});\""
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
