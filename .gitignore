@@ -41,6 +41,9 @@ yarn-error.log*
 workers/**/node_modules/
 workers/**/.wrangler/
 
+# local monaco static assets (copied from node_modules/monaco-editor/min/vs)
+public/vs/
+
 # vercel
 .vercel
 

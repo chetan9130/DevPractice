@@ -1,9 +1,12 @@
 'use client';
 
 import React, { useRef, useEffect, useState, useCallback, useDeferredValue } from 'react';
-import Editor, { OnMount } from '@monaco-editor/react';
+import Editor, { loader, OnMount } from '@monaco-editor/react';
 import { EditorSettings, SupportedLanguage } from '@/types/ide';
 import { useTheme } from '@/context/ThemeContext';
+
+// Serve Monaco from local /vs assets instead of external jsDelivr CDN to prevent [object Event] loader errors
+loader.config({ paths: { vs: '/vs' } });
 
 interface MonacoCodeEditorProps {
   code: string;

@@ -124,6 +124,45 @@ export const problemRepository = {
       .order('created_at', { ascending: false })
       .range(from, to);
 
+    if (error && error.message.includes('public_problems')) {
+      // Fallback when migration 0003_problem_categories.sql has not been applied yet (excludes hidden_tests)
+      let baseQuery = supabase
+        .from('problems')
+        .select('id, slug, title, difficulty, language, created_at', { count: 'exact' })
+        .eq('is_published', true);
+
+      if (filters.difficulty !== 'all') {
+        baseQuery = baseQuery.eq('difficulty', filters.difficulty);
+      }
+      if (filters.language !== 'all') {
+        baseQuery = baseQuery.eq('language', filters.language);
+      }
+      if (filters.search) {
+        baseQuery = baseQuery.ilike('title', `%${filters.search}%`);
+      }
+
+      const fallbackRes = await baseQuery
+        .order('created_at', { ascending: false })
+        .range(from, to);
+
+      if (fallbackRes.error || !fallbackRes.data) {
+        throw new Error(fallbackRes.error?.message || 'Failed to fetch published problems.');
+      }
+
+      const items: ProblemListItem[] = fallbackRes.data.map((row) => ({
+        id: row.id,
+        slug: row.slug,
+        title: row.title,
+        difficulty: row.difficulty,
+        category: 'web-development' as ProblemCategory,
+        tags: [],
+        language: row.language as SupportedLanguage,
+        status: 'unsolved' as ProblemStatus,
+      }));
+
+      return { items, total: fallbackRes.count ?? items.length };
+    }
+
     if (error || !data) {
       throw new Error(error?.message || 'Failed to fetch published problems.');
     }
@@ -170,6 +209,40 @@ export const problemRepository = {
       .eq('slug', slug)
       .maybeSingle();
 
+    if (error && error.message.includes('public_problems')) {
+      // Fallback when migration 0003_problem_categories.sql has not been applied yet (excludes hidden_tests)
+      const fallback = await supabase
+        .from('problems')
+        .select('id, slug, title, description, language, difficulty, mode, initial_files, sample_tests, is_published, created_at')
+        .eq('slug', slug)
+        .eq('is_published', true)
+        .maybeSingle();
+
+      if (fallback.error || !fallback.data) {
+        return null;
+      }
+
+      const r = fallback.data;
+      return mapPublicRowToChallenge({
+        id: r.id,
+        slug: r.slug,
+        title: r.title,
+        description: r.description,
+        instructions: '',
+        language: r.language,
+        difficulty: r.difficulty,
+        category: 'web-development',
+        mode: r.mode,
+        tags: [],
+        initial_files: r.initial_files,
+        sample_tests: r.sample_tests,
+        ai_enabled: true,
+        is_published: r.is_published,
+        created_at: r.created_at,
+        updated_at: r.created_at,
+      });
+    }
+
     if (error || !data) {
       return null;
     }
@@ -204,12 +277,21 @@ export const problemRepository = {
     const { data, error } = await admin
       .from('problems')
       .select('*')
-      .order('updated_at', { ascending: false });
+      .order('created_at', { ascending: false });
 
     if (error) {
       throw new Error(error.message);
     }
-    return (data ?? []).map(mapAdminRow);
+    return (data ?? []).map((row) =>
+      mapAdminRow({
+        ...row,
+        instructions: row.instructions ?? '',
+        category: row.category ?? 'web-development',
+        tags: row.tags ?? [],
+        ai_enabled: row.ai_enabled ?? true,
+        updated_at: row.updated_at ?? row.created_at,
+      })
+    );
   },
 
   async findByIdAdmin(id: string): Promise<AdminProblemRecord | null> {

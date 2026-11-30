@@ -51,44 +51,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
-  const loadProfile = useCallback(
-    async (authUser: SupabaseUser): Promise<Profile | null> => {
-      if (!supabase) return null;
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('*')
-        .eq('id', authUser.id)
-        .maybeSingle();
-
-      if (!error && data) {
-        return data as unknown as Profile;
-      }
-
-      // Ensure profile row exists if trigger did not run yet
-      const email = authUser.email ?? '';
-      const name =
-        (authUser.user_metadata?.name as string | undefined) ||
-        email.split('@')[0] ||
-        'Student';
-
-      const { data: inserted } = await supabase
-        .from('profiles')
-        .upsert(
-          {
-            id: authUser.id,
-            email,
-            name,
-            role: 'student',
-          },
-          { onConflict: 'id' }
-        )
-        .select('*')
-        .single();
-
-      return (inserted as unknown as Profile) ?? null;
-    },
-    [supabase]
-  );
+  const loadProfile = useCallback(async (_authUser: SupabaseUser): Promise<Profile | null> => {
+    try {
+      const res = await fetch('/api/profile', { cache: 'no-store' });
+      if (!res.ok) return null;
+      const data = await res.json();
+      return (data?.profile as Profile) ?? null;
+    } catch {
+      return null;
+    }
+  }, []);
 
   useEffect(() => {
     if (!supabase) {
@@ -158,7 +130,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: error.message };
       }
 
-      if (data.user) {
+      if (data.session && data.user) {
         setSbUser(data.user);
         const prof = await loadProfile(data.user);
         setProfile(prof);
@@ -196,7 +168,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: error.message };
       }
 
-      if (data.user) {
+      // If email confirmation is enabled in Supabase, data.session is null until confirmed
+      if (data.user && !data.session) {
+        return {
+          success: false,
+          error:
+            'Account created. Check your email inbox and click the confirmation link before signing in.',
+        };
+      }
+
+      if (data.session && data.user) {
         setSbUser(data.user);
         const prof = await loadProfile(data.user);
         setProfile(prof);
@@ -252,24 +233,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: 'User is not authenticated.' };
       }
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .update({
-          goal,
-          experience_level: experienceLevel,
-          preferred_language: preferredLanguage,
-          onboarded: true,
-        })
-        .eq('id', sbUser.id)
-        .select('*')
-        .single();
-
-      if (error) {
-        return { success: false, error: error.message };
+      try {
+        const res = await fetch('/api/profile', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            goal,
+            experienceLevel,
+            preferredLanguage,
+            onboarded: true,
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          return { success: false, error: data?.error || 'Could not save your preferences.' };
+        }
+        setProfile(data.profile as Profile);
+        return { success: true };
+      } catch {
+        return { success: false, error: 'Network error while saving your preferences.' };
       }
-
-      setProfile(data as unknown as Profile);
-      return { success: true };
     },
     [supabase, sbUser]
   );

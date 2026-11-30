@@ -22,6 +22,9 @@ const PROTECTED_API_ROUTES = [
   '/api/submissions',
   '/api/ai',
   '/api/admin',
+  '/api/profile',
+  '/api/leaderboard',
+  '/api/sessions',
 ];
 
 function applySecurityHeaders(response: NextResponse, request: NextRequest): NextResponse {
@@ -93,6 +96,6 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
+    '/((?!_next/static|_next/image|vs/|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)',
   ],
 };
