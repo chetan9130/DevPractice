@@ -58,6 +58,8 @@ function AIAssistantPanelComponent({
 }: AIAssistantPanelProps) {
   const [policyMode, setPolicyMode] = useState<AIPolicyMode>('learning');
   const [inputQuery, setInputQuery] = useState('');
+  const [logicExplanation, setLogicExplanation] = useState('');
+  const [isLogicUnlocked, setIsLogicUnlocked] = useState(false);
   const [isGenerating, setIsGenerating] = useState(false);
   const [copied, setCopied] = useState(false);
   const [appliedSuccess, setAppliedSuccess] = useState(false);
@@ -406,52 +408,77 @@ function AIAssistantPanelComponent({
       </div>
 
       {/* ================================================================= */}
-      {/* BOTTOM INPUT & QUICK ACTION PILLS                                 */}
+      {/* BOTTOM INPUT & LOGIC EXPLANATION GATE                             */}
       {/* ================================================================= */}
       <div className="p-3 bg-[#F8F6FC] dark:bg-[#0A0818] border-t border-[#E4E0EC] dark:border-white/10 space-y-2.5">
-        <div className="flex items-center gap-2 bg-white dark:bg-[#14102E] border border-[#E4E0EC] dark:border-[#292254] rounded-xl pl-3 pr-1.5 py-1.5 shadow-2xs">
-          <input
-            type="text"
-            value={inputQuery}
-            onChange={handleInputChange}
-            onKeyDown={handleInputKeyDown}
-            placeholder="Ask anything about your code..."
-            className="flex-1 bg-transparent border-none outline-none text-xs text-[#353148] dark:text-white placeholder-[#8E8A9C]"
-          />
-          <button
-            onClick={handleSendClick}
-            className="w-7 h-7 rounded-lg bg-gradient-to-r from-[#7038F0] to-[#8C60F3] hover:brightness-110 text-white flex items-center justify-center shadow-xs transition-all"
-          >
-            <Send className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        {!isLogicUnlocked ? (
+          <div className="space-y-2 p-2.5 rounded-xl bg-white dark:bg-[#14102E] border border-[#7038F0]/30">
+            <p className="text-[11px] font-semibold text-[#7038F0] dark:text-[#A69BFF]">
+              Explain your debugging logic first to unlock AI hints:
+            </p>
+            <textarea
+              rows={2}
+              value={logicExplanation}
+              onChange={(e) => setLogicExplanation(e.target.value)}
+              placeholder="What do you think is causing the bug and how will you fix it? (min 15 chars)"
+              className="w-full bg-[#F8F6FC] dark:bg-[#0B0914] border border-[#E4E0EC] dark:border-white/10 rounded-lg p-2 text-xs text-[#353148] dark:text-white outline-none focus:border-[#7038F0]"
+            />
+            <button
+              type="button"
+              disabled={logicExplanation.trim().length < 15}
+              onClick={() => setIsLogicUnlocked(true)}
+              className="w-full py-1.5 rounded-lg bg-[#7038F0] hover:bg-[#5E26E5] text-white text-xs font-semibold disabled:opacity-40 transition-colors"
+            >
+              Unlock AI Hints
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 bg-white dark:bg-[#14102E] border border-[#E4E0EC] dark:border-[#292254] rounded-xl pl-3 pr-1.5 py-1.5 shadow-2xs">
+              <input
+                type="text"
+                value={inputQuery}
+                onChange={handleInputChange}
+                onKeyDown={handleInputKeyDown}
+                placeholder="Ask anything about your code..."
+                className="flex-1 bg-transparent border-none outline-none text-xs text-[#353148] dark:text-white placeholder-[#8E8A9C]"
+              />
+              <button
+                onClick={handleSendClick}
+                className="w-7 h-7 rounded-lg bg-gradient-to-r from-[#7038F0] to-[#8C60F3] hover:brightness-110 text-white flex items-center justify-center shadow-xs transition-all"
+              >
+                <Send className="w-3.5 h-3.5" />
+              </button>
+            </div>
 
-        {/* Bottom 3 Action Links */}
-        <div className="flex items-center justify-between px-1 text-[11px] text-[#8E8A9C] dark:text-slate-400">
-          <button
-            onClick={() => handleActionPrompt('explain')}
-            className="flex items-center gap-1 hover:text-[#7038F0] dark:hover:text-white transition-colors"
-          >
-            <HelpCircle className="w-3 h-3 text-[#7038F0] dark:text-[#A69BFF]" />
-            <span>Explain Code</span>
-          </button>
+            {/* Bottom 3 Action Links */}
+            <div className="flex items-center justify-between px-1 text-[11px] text-[#8E8A9C] dark:text-slate-400">
+              <button
+                onClick={() => handleActionPrompt('explain')}
+                className="flex items-center gap-1 hover:text-[#7038F0] dark:hover:text-white transition-colors"
+              >
+                <HelpCircle className="w-3 h-3 text-[#7038F0] dark:text-[#A69BFF]" />
+                <span>Explain Code</span>
+              </button>
 
-          <button
-            onClick={() => handleActionPrompt('find_bugs')}
-            className="flex items-center gap-1 hover:text-[#7038F0] dark:hover:text-white transition-colors"
-          >
-            <Target className="w-3 h-3 text-[#7038F0] dark:text-[#A69BFF]" />
-            <span>Find Bugs</span>
-          </button>
+              <button
+                onClick={() => handleActionPrompt('find_bugs')}
+                className="flex items-center gap-1 hover:text-[#7038F0] dark:hover:text-white transition-colors"
+              >
+                <Target className="w-3 h-3 text-[#7038F0] dark:text-[#A69BFF]" />
+                <span>Find Bugs</span>
+              </button>
 
-          <button
-            onClick={() => handleActionPrompt('improve')}
-            className="flex items-center gap-1 hover:text-[#7038F0] dark:hover:text-white transition-colors"
-          >
-            <Sparkles className="w-3 h-3 text-[#7038F0] dark:text-[#A69BFF]" />
-            <span>Improve Code</span>
-          </button>
-        </div>
+              <button
+                onClick={() => handleActionPrompt('improve')}
+                className="flex items-center gap-1 hover:text-[#7038F0] dark:hover:text-white transition-colors"
+              >
+                <Sparkles className="w-3 h-3 text-[#7038F0] dark:text-[#A69BFF]" />
+                <span>Improve Code</span>
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </div>
   );

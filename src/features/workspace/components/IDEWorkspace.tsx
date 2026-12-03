@@ -9,8 +9,22 @@ import {
   IDEFile,
   SupportedLanguage,
 } from '@/types/ide';
-import { DEFAULT_CHALLENGES } from '@/lib/ide/defaultChallenges';
 import { ideStorage } from '@/lib/ide/storage';
+
+const EMPTY_CHALLENGE: Challenge = {
+  id: 'no-problem-selected',
+  title: 'Select a Problem',
+  mode: 'debugging',
+  language: 'javascript',
+  difficulty: 'Easy',
+  estimatedTime: '30m',
+  description: 'Open a problem from the Problems list to load starter files and test cases.',
+  instructions: [],
+  initialFiles: [],
+  testCases: [],
+  solutionHints: [],
+  aiEnabled: false,
+};
 import { useAuth } from '@/context/AuthContext';
 import { useTheme } from '@/context/ThemeContext';
 import TopToolbar from './TopToolbar';
@@ -194,7 +208,7 @@ export default function IDEWorkspace({
 
   // Active Challenge State
   const [activeChallengeId, setActiveChallengeId] = useState<string>(
-    initialChallengeId || DEFAULT_CHALLENGES[0].id
+    initialChallengeId || initialChallenge?.id || EMPTY_CHALLENGE.id
   );
 
   // Proctored Assessment State
@@ -258,10 +272,7 @@ export default function IDEWorkspace({
     if (onExitWorkspace) onExitWorkspace();
   };
 
-  const currentChallenge: Challenge =
-    initialChallenge ||
-    DEFAULT_CHALLENGES.find((c) => c.id === activeChallengeId) ||
-    DEFAULT_CHALLENGES[0];
+  const currentChallenge: Challenge = initialChallenge || EMPTY_CHALLENGE;
 
   // Activity bar state — default to 'details' so the question appears on the left
   const [activeActivity, setActiveActivity] = useState<'explorer' | 'details' | 'run' | 'git' | 'settings'>('details');
@@ -555,12 +566,12 @@ export default function IDEWorkspace({
     }
   };
 
-  // Run Test Suite via /api/execute with test cases
+  // Run Sample Test Suite via /api/run
   const handleRunTests = async () => {
     setIsRunning(true);
 
     try {
-      const response = await fetch('/api/execute', {
+      const response = await fetch('/api/run', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -581,12 +592,54 @@ export default function IDEWorkspace({
 
       if (allPassed) {
         ideStorage.saveChallengeProgress(activeChallengeId, true, 100, userId);
-        setCompletionModalOpen(true);
       }
     } catch (err: any) {
       setExecutionResult({
         stdout: '',
         stderr: err?.message || 'Failed to run test suite.',
+        exitCode: 1,
+        executionTimeMs: 0,
+      });
+    } finally {
+      setIsRunning(false);
+    }
+  };
+
+  // Submit Solution (runs all sample + hidden tests server-side via /api/submit)
+  const handleSubmitSolution = async () => {
+    setIsRunning(true);
+
+    try {
+      const response = await fetch('/api/submit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          problemSlug: currentChallenge.id,
+          problemId: currentChallenge.dbId || currentChallenge.id,
+          language: currentChallenge.language,
+          code: activeFile ? activeFile.content : '',
+          files: files.map((f) => ({ name: f.name, content: f.content })),
+          testCases: currentChallenge.testCases,
+        }),
+      });
+
+      const data = await response.json();
+      const execution: ExecutionResult = data.execution ?? data;
+      setExecutionResult(execution);
+
+      const allPassed =
+        execution.testResults &&
+        execution.testResults.length > 0 &&
+        execution.testResults.every((r) => r.status === 'passed');
+
+      if (allPassed) {
+        ideStorage.saveChallengeProgress(activeChallengeId, true, 100, userId);
+        setCompletionModalOpen(true);
+      }
+    } catch (err: any) {
+      setExecutionResult({
+        stdout: '',
+        stderr: err?.message || 'Failed to submit solution.',
         exitCode: 1,
         executionTimeMs: 0,
       });
@@ -782,18 +835,20 @@ export default function IDEWorkspace({
             <span>Leaderboard</span>
           </button>
 
-          <button
-            onClick={() => setShowAiAssistant((prev) => !prev)}
-            className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-              showAiAssistant
-                ? 'bg-[#7038F0]/10 dark:bg-[#7038F0]/25 border border-[#7038F0]/30 dark:border-[#7038F0]/50 text-[#7038F0] dark:text-white shadow-xs'
-                : 'text-[#8E8A9C] dark:text-slate-300 hover:text-[#353148] dark:hover:text-white hover:bg-[#F8F6FC] dark:hover:bg-[#161233]'
-            }`}
-            title="Toggle AI Assistant Panel inside IDE"
-          >
-            <Sparkles className={`w-3.5 h-3.5 ${showAiAssistant ? 'text-[#7038F0] dark:text-[#A69BFF]' : 'text-[#8E8A9C] dark:text-slate-400'}`} />
-            <span>AI Assistant</span>
-          </button>
+          {currentChallenge.aiEnabled !== false && (
+            <button
+              onClick={() => setShowAiAssistant((prev) => !prev)}
+              className={`flex items-center gap-2 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-all ${
+                showAiAssistant
+                  ? 'bg-[#7038F0]/10 dark:bg-[#7038F0]/25 border border-[#7038F0]/30 dark:border-[#7038F0]/50 text-[#7038F0] dark:text-white shadow-xs'
+                  : 'text-[#8E8A9C] dark:text-slate-300 hover:text-[#353148] dark:hover:text-white hover:bg-[#F8F6FC] dark:hover:bg-[#161233]'
+              }`}
+              title="Toggle AI Assistant Panel inside IDE"
+            >
+              <Sparkles className={`w-3.5 h-3.5 ${showAiAssistant ? 'text-[#7038F0] dark:text-[#A69BFF]' : 'text-[#8E8A9C] dark:text-slate-400'}`} />
+              <span>AI Assistant</span>
+            </button>
+          )}
         </nav>
 
         {/* Right User Stats & Avatar */}
@@ -1066,7 +1121,7 @@ export default function IDEWorkspace({
           {/* Top Action Toolbar */}
           <TopToolbar
             challenge={currentChallenge}
-            challenges={DEFAULT_CHALLENGES}
+            challenges={initialChallenge ? [initialChallenge] : []}
             onSelectChallenge={setActiveChallengeId}
             isRunning={isRunning}
             isSaving={isSaving}
@@ -1075,7 +1130,7 @@ export default function IDEWorkspace({
             settings={settings}
             onRunCode={handleRunCode}
             onRunTests={handleRunTests}
-            onSubmit={handleRunTests}
+            onSubmit={handleSubmitSolution}
             onSave={handleSave}
             onToggleDiff={() => setActiveDiff(null)}
             onResetChallenge={handleResetChallenge}
@@ -1170,7 +1225,7 @@ export default function IDEWorkspace({
         {/* ----------------------------------------------------------------- */}
         {/* DESKTOP RIGHT COLUMN: AI ASSISTANT                                 */}
         {/* ----------------------------------------------------------------- */}
-        {showAiAssistant && (
+        {showAiAssistant && currentChallenge.aiEnabled !== false && (
           <>
             {/* Splitter Handle between Center and AI Assistant */}
             <div
@@ -1212,7 +1267,7 @@ export default function IDEWorkspace({
             <div className="flex-1 flex flex-col h-full bg-white dark:bg-[#100D22] rounded-2xl overflow-hidden border border-[#E4E0EC] dark:border-white/10">
               <TopToolbar
                 challenge={currentChallenge}
-                challenges={DEFAULT_CHALLENGES}
+                challenges={initialChallenge ? [initialChallenge] : []}
                 onSelectChallenge={setActiveChallengeId}
                 isRunning={isRunning}
                 isSaving={isSaving}
@@ -1221,7 +1276,7 @@ export default function IDEWorkspace({
                 settings={settings}
                 onRunCode={handleRunCode}
                 onRunTests={handleRunTests}
-                onSubmit={handleRunTests}
+                onSubmit={handleSubmitSolution}
                 onSave={handleSave}
                 onToggleDiff={() => setActiveDiff(null)}
                 onResetChallenge={handleResetChallenge}
@@ -1474,7 +1529,7 @@ export default function IDEWorkspace({
 
             {/* Scrollable Challenge Cards List */}
             <div className="flex-1 overflow-y-auto space-y-2.5 pr-1 mt-1">
-              {DEFAULT_CHALLENGES.filter((c) => {
+              {(initialChallenge ? [initialChallenge] : []).filter((c) => {
                 const matchSearch =
                   !challengeSearch ||
                   c.title.toLowerCase().includes(challengeSearch.toLowerCase()) ||

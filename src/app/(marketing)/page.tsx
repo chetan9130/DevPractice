@@ -76,11 +76,7 @@ export default function LandingPage() {
       });
       setAuthModalOpen(true);
     } else {
-      if (!isOnboarded && targetUrl !== '/onboarding') {
-        router.push('/onboarding');
-      } else {
-        router.push(targetUrl);
-      }
+      router.push(targetUrl);
     }
   };
 

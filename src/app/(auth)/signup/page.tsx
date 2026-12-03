@@ -19,16 +19,12 @@ function SignupForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // If already authenticated and onboarded, redirect to dashboard; if not onboarded, redirect to onboarding
+  // If already authenticated, redirect to home page
   React.useEffect(() => {
     if (isAuthenticated) {
-      if (!isOnboarded) {
-        router.push('/onboarding');
-      } else {
-        router.push('/dashboard');
-      }
+      router.push('/');
     }
-  }, [isAuthenticated, isOnboarded, router]);
+  }, [isAuthenticated, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,7 +48,7 @@ function SignupForm() {
         setError(res.error || 'Failed to create account.');
       } else {
         router.refresh();
-        router.push('/onboarding');
+        router.push('/login?created=1');
       }
     } catch (err: any) {
       setError(err?.message || 'An unexpected error occurred.');

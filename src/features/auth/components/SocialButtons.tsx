@@ -11,8 +11,8 @@ export default function SocialButtons() {
   const [error, setError] = useState<string | null>(null);
 
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get('redirect') || '/dashboard';
-  const redirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/dashboard';
+  const rawRedirect = searchParams.get('redirect') || '/';
+  const redirect = rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
 
   const handleOAuthClick = async (provider: 'google' | 'github' | 'microsoft') => {
     setError(null);

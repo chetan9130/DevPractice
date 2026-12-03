@@ -11,9 +11,10 @@ function LoginForm() {
   const { signIn, isAuthenticated, isOnboarded } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const rawRedirect = searchParams.get('redirect') || '/dashboard';
+  const rawRedirect = searchParams.get('redirect') || '/';
   const redirect =
-    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/dashboard';
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//') ? rawRedirect : '/';
+  const accountCreated = searchParams.get('created') === '1';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,16 +22,12 @@ function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // If already logged in, redirect
+  // If already logged in, redirect to home (or explicit redirect target)
   React.useEffect(() => {
     if (isAuthenticated) {
-      if (!isOnboarded) {
-        router.push('/onboarding');
-      } else {
-        router.push(redirect);
-      }
+      router.push(redirect);
     }
-  }, [isAuthenticated, isOnboarded, redirect, router]);
+  }, [isAuthenticated, redirect, router]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -80,6 +77,13 @@ function LoginForm() {
             Or sign in with email
           </span>
         </div>
+
+        {/* Account Created Notice */}
+        {accountCreated && !error && (
+          <div className="mb-4 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs">
+            Account created successfully! Please sign in with your email and password to continue.
+          </div>
+        )}
 
         {/* Error Alert */}
         {error && (

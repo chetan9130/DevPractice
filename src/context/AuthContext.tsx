@@ -188,7 +188,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         password,
         options: {
           data: { name: cleanName },
-          emailRedirectTo: `${window.location.origin}/auth/callback?next=/onboarding`,
+          emailRedirectTo: `${window.location.origin}/auth/callback?next=/`,
         },
       });
 
@@ -196,27 +196,28 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return { success: false, error: error.message };
       }
 
-      if (data.user) {
-        setSbUser(data.user);
-        const prof = await loadProfile(data.user);
-        setProfile(prof);
+      // Require explicit login after signup rather than auto-signing in
+      if (data.session) {
+        await supabase.auth.signOut();
       }
+      setSbUser(null);
+      setProfile(null);
 
       return { success: true };
     },
-    [supabase, loadProfile]
+    [supabase]
   );
 
   const signInWithOAuth = useCallback(
     async (
       provider: 'google' | 'github' | 'microsoft',
-      redirectTo: string = '/dashboard'
+      redirectTo: string = '/'
     ): Promise<AuthResult> => {
       if (!supabase) {
         return { success: false, error: 'Supabase is not configured.' };
       }
       const safeNext =
-        redirectTo.startsWith('/') && !redirectTo.startsWith('//') ? redirectTo : '/dashboard';
+        redirectTo.startsWith('/') && !redirectTo.startsWith('//') ? redirectTo : '/';
       const sbProvider = provider === 'microsoft' ? 'azure' : provider;
 
       const { error } = await supabase.auth.signInWithOAuth({
