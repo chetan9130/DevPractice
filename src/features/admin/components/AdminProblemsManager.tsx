@@ -23,6 +23,8 @@ import {
   EyeOff,
   Save,
   X,
+  Upload,
+  FolderGit2,
 } from 'lucide-react';
 
 const MonacoEditor = dynamic(() => import('@monaco-editor/react'), {
@@ -109,6 +111,70 @@ export default function AdminProblemsManager() {
 
   // Delete confirm
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  // Phase 1: ZIP / GitHub challenge import panel state
+  const [importOpen, setImportOpen] = useState(false);
+  const [importMode, setImportMode] = useState<'zip' | 'github'>('zip');
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [importGithubUrl, setImportGithubUrl] = useState('');
+  const [importBranch, setImportBranch] = useState('main');
+  const [importPublish, setImportPublish] = useState(true);
+  const [importing, setImporting] = useState(false);
+
+  const handleImportChallenge = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+    setImporting(true);
+
+    try {
+      let res: Response;
+      if (importMode === 'zip') {
+        if (!importFile) {
+          setError('Select a .zip challenge archive first.');
+          setImporting(false);
+          return;
+        }
+        const fd = new FormData();
+        fd.append('file', importFile);
+        fd.append('publish', String(importPublish));
+        res = await fetch('/api/admin/problems/import', { method: 'POST', body: fd });
+      } else {
+        if (!importGithubUrl.trim()) {
+          setError('Enter a public GitHub repository URL.');
+          setImporting(false);
+          return;
+        }
+        res = await fetch('/api/admin/problems/import', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            githubUrl: importGithubUrl.trim(),
+            branch: importBranch.trim() || 'main',
+            publish: importPublish,
+          }),
+        });
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Import failed.');
+      }
+
+      const imp = data.imported;
+      setSuccessMsg(
+        `Imported "${imp.title}" (v${imp.version}) — Stack: ${imp.detectedStack.join(', ')} • ${imp.starterFileCount} starter files • ${imp.publicTestCount} public / ${imp.privateTestCount} private tests.`
+      );
+      setImportFile(null);
+      setImportGithubUrl('');
+      setImportOpen(false);
+      await fetchProblems();
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Challenge import failed.');
+    } finally {
+      setImporting(false);
+    }
+  };
 
   const fetchProblems = useCallback(async () => {
     setLoading(true);
@@ -323,14 +389,148 @@ export default function AdminProblemsManager() {
             Create, edit, and publish debugging challenges with starter files and hidden grading tests.
           </p>
         </div>
-        <button
-          onClick={openCreateForm}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#7038F0] hover:bg-[#5E26E5] text-white text-sm font-semibold shadow-md transition-colors cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>New Problem</span>
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setImportOpen((prev) => !prev)}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white dark:bg-[#16142C] hover:bg-slate-50 dark:hover:bg-white/10 border border-slate-200 dark:border-white/10 text-slate-800 dark:text-slate-100 text-sm font-semibold transition-colors cursor-pointer"
+          >
+            <Upload className="w-4 h-4 text-[#5B46F6]" />
+            <span>Import ZIP / GitHub</span>
+          </button>
+          <button
+            onClick={openCreateForm}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#5B46F6] hover:bg-[#4C38E0] text-white text-sm font-semibold shadow-sm transition-colors cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Problem</span>
+          </button>
+        </div>
       </div>
+
+      {/* ZIP / GitHub Import Panel */}
+      {importOpen && (
+        <form
+          onSubmit={handleImportChallenge}
+          className="rounded-2xl bg-white dark:bg-[#121026] border border-slate-200 dark:border-white/10 p-5 space-y-4 shadow-xs"
+        >
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-slate-900 dark:text-white">
+                Import Challenge Package (Phase 1)
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Supports optional <code className="font-mono">challenge.yaml</code>, <code className="font-mono">starter/</code>, <code className="font-mono">tests-public/</code>, and protected <code className="font-mono">author-private/</code> hidden tests.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setImportOpen(false)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setImportMode('zip')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                importMode === 'zip'
+                  ? 'bg-[#5B46F6] text-white border-[#5B46F6]'
+                  : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10'
+              }`}
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Upload .zip</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setImportMode('github')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
+                importMode === 'github'
+                  ? 'bg-[#5B46F6] text-white border-[#5B46F6]'
+                  : 'bg-slate-50 dark:bg-white/5 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/10'
+              }`}
+            >
+              <FolderGit2 className="w-3.5 h-3.5" />
+              <span>GitHub Repository</span>
+            </button>
+          </div>
+
+          {importMode === 'zip' ? (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">
+                Challenge Archive (.zip, max 15MB)
+              </label>
+              <input
+                type="file"
+                accept=".zip"
+                onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                className="block w-full text-xs text-slate-600 dark:text-slate-300 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-[#5B46F6]/10 file:text-[#5B46F6] hover:file:bg-[#5B46F6]/20"
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+              <div className="sm:col-span-3">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Public GitHub Repository URL
+                </label>
+                <input
+                  type="url"
+                  value={importGithubUrl}
+                  onChange={(e) => setImportGithubUrl(e.target.value)}
+                  placeholder="https://github.com/owner/repo"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white outline-none focus:border-[#5B46F6]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Branch
+                </label>
+                <input
+                  type="text"
+                  value={importBranch}
+                  onChange={(e) => setImportBranch(e.target.value)}
+                  placeholder="main"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 text-xs text-slate-900 dark:text-white outline-none focus:border-[#5B46F6]"
+                />
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-white/10">
+            <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={importPublish}
+                onChange={(e) => setImportPublish(e.target.checked)}
+                className="rounded border-slate-300 text-[#5B46F6] focus:ring-[#5B46F6]"
+              />
+              <span>Publish immediately after import</span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={importing}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#5B46F6] hover:bg-[#4C38E0] text-white text-xs font-semibold transition-colors disabled:opacity-50"
+            >
+              {importing ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Validating &amp; Importing...</span>
+                </>
+              ) : (
+                <>
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Import Challenge</span>
+                </>
+              )}
+            </button>
+          </div>
+        </form>
+      )}
 
       {/* Alerts */}
       {error && (
